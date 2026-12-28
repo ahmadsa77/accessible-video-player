@@ -175,7 +175,8 @@
     <h2 id="play-h">٢ ـ التشغيل والترجمة</h2>
     <div class="stage" id="stage">
       <video id="video" playsinline preload="metadata" aria-label="مشغّل الفيديو"></video>
-      <div class="caption" id="caption" aria-live="polite" aria-atomic="true" role="status" aria-label="الترجمة الحالية"></div>
+      <div class="caption" id="caption" aria-hidden="true"></div>
+      <div id="caption-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
     </div>
 
     <div class="controls" role="group" aria-label="أزرار التشغيل">
@@ -281,7 +282,8 @@
   "use strict";
 
   var $ = function(id){ return document.getElementById(id); };
-  var video = $("video"), caption = $("caption"), statusEl = $("status"), errorEl = $("error");
+  var video = $("video"), caption = $("caption"), captionLive = $("caption-live"), statusEl = $("status"), errorEl = $("error");
+  var announceCaptions = true, captionLiveTimer = null;
   var playBtn = $("play-btn"), seek = $("seek"), timeLabel = $("time-label");
   var offsetLabel = $("offset-label");
 
@@ -438,6 +440,12 @@
   });
 
   /* ---------- عرض الترجمة متزامنة ---------- */
+  function announceCaption(text){
+    if (!announceCaptions) return;
+    if (captionLiveTimer) clearTimeout(captionLiveTimer);
+    captionLive.textContent = "";
+    captionLiveTimer = setTimeout(function(){ captionLive.textContent = text; }, 40);
+  }
   function updateCaption(force){
     if (!state.cues.length){
       if (state.currentCueIndex !== -1 || force){ caption.textContent = ""; state.currentCueIndex = -1; }
@@ -445,9 +453,11 @@
     }
     var t = globalTime() + state.offset;
     var idx = findCueIndex(state.cues, t);
-    if (idx === state.currentCueIndex && !force) return;
+    var prev = state.currentCueIndex;
+    if (idx === prev && !force) return;
     state.currentCueIndex = idx;
     caption.textContent = idx >= 0 ? state.cues[idx].text : "";
+    if (idx >= 0 && idx !== prev) announceCaption(state.cues[idx].text);
   }
   var rafId = null;
   function captionLoop(){
@@ -567,7 +577,8 @@
     } catch(e){ announce("تعذّر فتح ملء الشاشة."); }
   });
   $("announce-toggle").addEventListener("change", function(){
-    caption.setAttribute("aria-live", this.checked ? "polite" : "off");
+    announceCaptions = this.checked;
+    if (!this.checked){ if (captionLiveTimer) clearTimeout(captionLiveTimer); captionLive.textContent = ""; }
     announce(this.checked ? "سيعلن قارئ الشاشة سطر الترجمة أثناء التشغيل."
                           : "أُوقف إعلان الترجمة لقارئ الشاشة، وستبقى ظاهرة على الشاشة.");
   });
