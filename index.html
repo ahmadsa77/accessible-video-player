@@ -65,8 +65,17 @@
   .filebtn.secondary .btnface{background:var(--surface); color:var(--ink); border-color:var(--navy)}
   .filebtn:focus-within .btnface{outline:3px solid var(--focus); outline-offset:2px}
   .hint{color:var(--muted); font-size:.92rem; margin:12px 2px 0}
-  .stage{background:#000; border-radius:16px; overflow:hidden; border:1px solid var(--line)}
-  video{display:block; width:100%; aspect-ratio:16/9; background:#000; max-height:70vh}
+  .stage{position:relative; background:#000; border-radius:16px; overflow:hidden; border:1px solid var(--line)}
+  video{display:block; width:100%; aspect-ratio:16/9; background:#000; max-height:70vh; object-fit:contain}
+  /* ملء شاشة داخل الصفحة لآيفون: ملء الشاشة الأصلي للفيديو في سفاري
+     يُخرج منطقة إعلان الترجمة وطبقة الترجمة من العرض، فلا تُقرأ الأسطر.
+     هنا تبقى المسرح كاملة (فيديو + ترجمة + منطقة إعلان) داخل الصفحة. */
+  .stage.fs-pseudo{position:fixed; inset:0; z-index:9999; border-radius:0; border:0;
+    display:flex; flex-direction:column; background:#000}
+  .stage.fs-pseudo video{flex:1; width:100%; height:auto; max-height:none; aspect-ratio:auto; min-height:0}
+  .stage.fs-pseudo .caption{border-radius:0; padding-bottom:max(12px, env(safe-area-inset-bottom,0px))}
+  #fs-exit{position:absolute; top:max(10px, env(safe-area-inset-top,0px)); inset-inline-start:10px; z-index:3}
+  body.fs-pseudo-on{overflow:hidden}
   .caption{
     background:var(--caption-bg); color:var(--caption-ink);
     min-height:3.4em; display:flex; align-items:center; justify-content:center;
@@ -174,9 +183,10 @@
   <section class="card" aria-labelledby="play-h">
     <h2 id="play-h">٢ ـ التشغيل والترجمة</h2>
     <div class="stage" id="stage">
-      <video id="video" playsinline preload="metadata" aria-label="مشغّل الفيديو"></video>
+      <video id="video" playsinline webkit-playsinline preload="metadata" aria-label="مشغّل الفيديو"></video>
+      <button type="button" id="fs-exit" hidden>الخروج من ملء الشاشة</button>
       <div class="caption" id="caption" aria-hidden="true"></div>
-      <div id="caption-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+      <div id="caption-live" class="sr-only" aria-live="polite"></div>
     </div>
 
     <div class="controls" role="group" aria-label="أزرار التشغيل">
@@ -227,7 +237,7 @@
 
   <section class="card" aria-labelledby="status-h">
     <h2 id="status-h">الحالة</h2>
-    <div class="status" id="status" role="status" aria-live="polite" aria-atomic="true">بانتظار اختيار ملف فيديو.</div>
+    <div class="status" id="status" aria-live="assertive" aria-atomic="true">بانتظار اختيار ملف فيديو.</div>
     <div class="error" id="error" role="alert" tabindex="-1" hidden></div>
 
     <div class="progresswrap" id="progresswrap" hidden>
@@ -274,7 +284,7 @@
     </details>
   </section>
 
-  <footer>تطوير أحمد سهلي</footer>
+  <footer>تطوير أحمد سهلي ـ إصدار ١٫١</footer>
 </main>
 
 <script>
@@ -459,13 +469,16 @@
     caption.textContent = idx >= 0 ? state.cues[idx].text : "";
     if (idx >= 0 && idx !== prev) announceCaption(state.cues[idx].text);
   }
-  var rafId = null;
-  function captionLoop(){
-    updateCaption(false);
-    if (!video.paused && !video.ended) rafId = requestAnimationFrame(captionLoop);
-    else rafId = null;
+  /* فحص دوري كل ربع ثانية أثناء التشغيل، بنفس آلية مترجم الوسائط الناجحة
+     على VoiceOver. حلقة requestAnimationFrame تتوقف في سفاري عند ملء
+     الشاشة أو إخفاء الصفحة، فيسكت إعلان الأسطر؛ المؤقّت لا يتوقف. */
+  var captionTimer = null;
+  function startCaptionLoop(){
+    if (captionTimer !== null) return;
+    captionTimer = setInterval(function(){
+      if (!video.paused && !video.ended) updateCaption(false);
+    }, 250);
   }
-  function startCaptionLoop(){ if (rafId === null) rafId = requestAnimationFrame(captionLoop); }
 
   /* ---------- حالة المشغّل ---------- */
   function setReady(ready){
@@ -497,6 +510,11 @@
     playBtn.textContent = "⏸ إيقاف مؤقت";
     playBtn.setAttribute("aria-label", "إيقاف مؤقت");
     startCaptionLoop();
+    /* إعلان سطر اللحظة فور بدء التشغيل حتى لو كان معروضًا قبل الإيقاف،
+       فلا ينتظر المستمع السطر التالي ليتأكد أن الترجمة تُقرأ. */
+    var idx = state.cues.length ? findCueIndex(state.cues, globalTime() + state.offset) : -1;
+    if (idx >= 0){ state.currentCueIndex = idx; caption.textContent = state.cues[idx].text;
+                   announceCaption(state.cues[idx].text); }
   });
   video.addEventListener("pause", function(){
     playBtn.textContent = "▶ تشغيل";
@@ -568,13 +586,51 @@
     video.playbackRate = parseFloat(this.value) || 1;
     announce("سرعة التشغيل " + this.options[this.selectedIndex].text + ".");
   });
+  /* ملء الشاشة: حيث يدعم المتصفح ملء شاشة عنصر (كمبيوتر/أندرويد) يُستخدم
+     على المسرح كاملة فتبقى منطقة الإعلان داخلها. سفاري آيفون لا يدعم ذلك،
+     وملء شاشة الفيديو الأصلي فيه يُخرج منطقة إعلان الترجمة وطبقتها من
+     العرض فلا تُقرأ الأسطر؛ لذلك البديل ملء شاشة داخل الصفحة كما في
+     مترجم الوسائط، مع زر خروج داخل المسرح. */
+  var fsPseudo = false;
+  function enterPseudoFullscreen(){
+    fsPseudo = true;
+    $("stage").classList.add("fs-pseudo");
+    document.body.classList.add("fs-pseudo-on");
+    $("fs-exit").hidden = false;
+    $("fs-btn").textContent = "الخروج من ملء الشاشة";
+    announce("دخلت ملء الشاشة. الفيديو يغطي الشاشة وسطر الترجمة أسفله ويستمر إعلانه. للخروج اضغط زر الخروج من ملء الشاشة.");
+    $("fs-exit").focus();
+  }
+  function exitPseudoFullscreen(){
+    fsPseudo = false;
+    $("stage").classList.remove("fs-pseudo");
+    document.body.classList.remove("fs-pseudo-on");
+    $("fs-exit").hidden = true;
+    $("fs-btn").textContent = "ملء الشاشة";
+    announce("خرجت من ملء الشاشة.");
+    $("fs-btn").focus();
+  }
+  $("fs-exit").addEventListener("click", exitPseudoFullscreen);
   $("fs-btn").addEventListener("click", function(){
     var stage = $("stage");
-    try {
-      if (stage.requestFullscreen) stage.requestFullscreen();
-      else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
-      else announce("ملء الشاشة غير متاح في هذا المتصفح.");
-    } catch(e){ announce("تعذّر فتح ملء الشاشة."); }
+    if (fsPseudo){ exitPseudoFullscreen(); return; }
+    if (document.fullscreenElement || document.webkitFullscreenElement){
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      return;
+    }
+    var enabled = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+    var req = enabled && (stage.requestFullscreen || stage.webkitRequestFullscreen);
+    if (req){
+      try {
+        var r = req.call(stage);
+        if (r && r.catch) r.catch(function(){ enterPseudoFullscreen(); });
+        return;
+      } catch(e){ /* يسقط للبديل داخل الصفحة */ }
+    }
+    enterPseudoFullscreen();
+  });
+  document.addEventListener("fullscreenchange", function(){
+    if (!document.fullscreenElement && !fsPseudo) $("fs-btn").textContent = "ملء الشاشة";
   });
   $("announce-toggle").addEventListener("change", function(){
     announceCaptions = this.checked;
@@ -619,20 +675,47 @@
   });
 
   /* ---------- اختبار التشغيل المباشر ---------- */
+  /* لا يكفي loadedmetadata: سفاري يقرأ بيانات ملف بترميز فيديو لا يعرضه
+     (HEVC بوسم hev1 أو عمق ١٠ بت، AV1، VP9) ويشغّل صوته مع شاشة سوداء،
+     فيمرّ الاختبار القديم ولا نصل أبدًا لمحاولة إعادة الترميز. لذلك نشغّل
+     العنصر صامتًا لحظة ونشترط أبعاد صورة حقيقية وتقدّم الوقت وإطارًا
+     مصوّرًا فعليًا (requestVideoFrameCallback أو readyState كافٍ). */
   function testPlayable(url, timeoutMs){
     return new Promise(function(resolve){
       var v = document.createElement("video");
-      var done = false;
-      var timer = setTimeout(function(){ finish(false); }, timeoutMs || 6000);
+      var done = false, framed = false, startedAt = null;
+      var timer = setTimeout(function(){ finish(false); }, timeoutMs || 8000);
       function finish(ok){
         if (done) return; done = true;
         clearTimeout(timer);
         var dur = v.duration;
+        try { v.pause(); } catch(e){}
         v.removeAttribute("src"); try { v.load(); } catch(e){}
-        resolve({ok: ok && isFinite(dur) && dur > 0, duration: dur});
+        if (v.parentNode) v.parentNode.removeChild(v);
+        resolve({ok: !!(ok && isFinite(dur) && dur > 0), duration: dur});
       }
-      v.muted = true; v.playsInline = true; v.preload = "metadata";
-      v.addEventListener("loadedmetadata", function(){ finish(true); });
+      function check(){
+        if (done) return;
+        if (!(v.videoWidth > 0 && v.videoHeight > 0)) return;
+        var advanced = startedAt !== null && v.currentTime > startedAt + 0.15;
+        if (framed && advanced) finish(true);
+        else if (advanced && v.readyState >= 3) finish(true);
+      }
+      v.muted = true; v.playsInline = true; v.preload = "auto";
+      v.setAttribute("playsinline", ""); v.setAttribute("webkit-playsinline", "");
+      v.className = "sr-only"; v.setAttribute("aria-hidden", "true");
+      document.body.appendChild(v);
+      v.addEventListener("loadedmetadata", function(){
+        if (!(v.videoWidth > 0 && v.videoHeight > 0)){ finish(false); return; }
+        startedAt = v.currentTime || 0;
+        if (v.requestVideoFrameCallback)
+          v.requestVideoFrameCallback(function(){ framed = true; check(); });
+        var p = v.play();
+        if (p && p.catch) p.catch(function(){ /* يبقى الحكم للمؤقّت والأحداث */ });
+      });
+      v.addEventListener("loadeddata", check);
+      v.addEventListener("canplay", check);
+      v.addEventListener("timeupdate", check);
       v.addEventListener("error", function(){ finish(false); });
       v.src = url;
     });
@@ -764,11 +847,15 @@
     return ff.exec(["-hide_banner", "-i", inputName]).then(function(){
       var lines = state.logLines.slice(before);
       var streams = [];
-      var re = /Stream #\d+:(\d+)(?:\[[^\]]*\])?(?:\(([^)]+)\))?:\s*(Video|Audio|Subtitle):\s*([A-Za-z0-9_]+)/;
+      var re = /Stream #\d+:(\d+)(?:\[[^\]]*\])?(?:\(([^)]+)\))?:\s*(Video|Audio|Subtitle):\s*([A-Za-z0-9_]+)(.*)$/;
       lines.forEach(function(line){
         var m = re.exec(line);
-        if (m) streams.push({index: parseInt(m[1],10), lang: (m[2]||"").toLowerCase(),
-                             type: m[3], codec: m[4].toLowerCase()});
+        if (!m) return;
+        var rest = m[5] || "";
+        var pix = /,\s*(yuv[a-z0-9]+|gray[a-z0-9]*|rgb[a-z0-9]*|bgr[a-z0-9]*|nv\d+|p0\d+le|videotoolbox_vld)/.exec(rest);
+        streams.push({index: parseInt(m[1],10), lang: (m[2]||"").toLowerCase(),
+                      type: m[3], codec: m[4].toLowerCase(),
+                      pixFmt: pix ? pix[1] : "", detail: rest.trim()});
       });
       var dur = 0;
       lines.forEach(function(line){
@@ -866,25 +953,38 @@
 
   function buildAttempts(inputPath, streams, startSec, lenSec, outName){
     var a = streams.filter(function(x){ return x.type === "Audio"; })[0];
+    var v = streams.filter(function(x){ return x.type === "Video"; })[0];
     var riskyAudio = a && ["ac3","eac3","dts","truehd","flac","opus","vorbis","pcm_s16le","mp2"]
       .indexOf(a.codec) !== -1;
+    /* نسخ الفيديو كما هو لا يصلح إلا لترميز يعرضه سفاري فعلًا: H.264 بعمق
+       ٨ بت، أو HEVC بعمق ٨ بت مع وسم hvc1 (الوسم الافتراضي hev1 يعطي
+       شاشة سوداء في سفاري). غير ذلك (HEVC ١٠ بت، AV1، VP9، MPEG-4...)
+       يذهب مباشرة لإعادة الترميز، واختبار الإطار المصوّر بعد كل محاولة
+       يُسقط أي نسخ لم يعرض صورة إلى المحاولة التالية. */
+    var pix = (v && v.pixFmt) || "";
+    var eightBit420 = pix === "yuv420p" || pix === "yuvj420p" || pix === "";
+    var copyVideo = !!v && eightBit420 && (v.codec === "h264" || v.codec === "hevc");
+    var tagArgs = (v && v.codec === "hevc") ? ["-tag:v","hvc1"] : [];
+    logLine("video codec: " + (v ? v.codec + " " + pix : "?") +
+            " copyVideo=" + copyVideo + (tagArgs.length ? " tag=hvc1" : ""));
     var seekArgs = [], lenArgs = [];
     if (startSec !== null && startSec !== undefined){
       seekArgs = ["-ss", String(startSec)];
       lenArgs = ["-t", String(lenSec)];
     }
     var attempts = [];
-    if (!riskyAudio) attempts.push({
+    if (copyVideo && !riskyAudio) attempts.push({
       label:"نسخ المسارات إلى MP4 دون إعادة ترميز",
       args:["-hide_banner","-y"].concat(seekArgs,["-i",inputPath],lenArgs,
-        ["-map","0:v:0","-map","0:a:0?","-c","copy","-movflags","+faststart",
-         "-avoid_negative_ts","make_zero",outName])
+        ["-map","0:v:0","-map","0:a:0?","-c","copy"].concat(tagArgs,
+        ["-movflags","+faststart","-avoid_negative_ts","make_zero",outName]))
     });
-    attempts.push({
+    if (copyVideo) attempts.push({
       label:"نسخ الفيديو وتحويل الصوت إلى AAC",
       args:["-hide_banner","-y"].concat(seekArgs,["-i",inputPath],lenArgs,
-        ["-map","0:v:0","-map","0:a:0?","-c:v","copy","-c:a","aac","-b:a","160k","-ac","2",
-         "-movflags","+faststart","-avoid_negative_ts","make_zero",outName])
+        ["-map","0:v:0","-map","0:a:0?","-c:v","copy"].concat(tagArgs,
+        ["-c:a","aac","-b:a","160k","-ac","2",
+         "-movflags","+faststart","-avoid_negative_ts","make_zero",outName]))
     });
     attempts.push({
       label:"إعادة ترميز الفيديو والصوت ـ قد يستغرق وقتًا طويلًا",
@@ -1216,7 +1316,7 @@
     setReady(false);
     announce("اخترت الفيديو " + file.name + "، حجمه " + fmtSize(file.size) + ". جارٍ فحص إمكانية تشغيله مباشرة.");
     var url = URL.createObjectURL(file);
-    testPlayable(url, 6000).then(function(res){
+    testPlayable(url, 8000).then(function(res){
       if (state.videoFile !== file){ URL.revokeObjectURL(url); return; }
       if (res.ok){
         setVideoSource(url,
