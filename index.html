@@ -143,7 +143,7 @@
 <main class="wrap">
   <header>
     <h1>مشغّل الفيديو <span class="accent">الميسّر</span></h1>
-    <p class="lead">اختر فيديو من جهازك، وأضف ملف ترجمة SRT أو VTT إن وُجد. كل شيء يعمل على جهازك دون رفع أي ملف، ويقرأ قارئ الشاشة سطر الترجمة في وقته. إن لم يستطع المتصفح تشغيل الصيغة مثل MKV، تُحوَّل إلى MP4 على الجهاز نفسه.</p>
+    <p class="lead">اختر فيديو من جهازك، وأضف ملف ترجمة SRT أو VTT إن وُجد. كل شيء يعمل على جهازك دون رفع أي ملف، ويقرأ قارئ الشاشة سطر الترجمة في وقته. إن لم يستطع المتصفح تشغيل الصيغة مثل MKV، تُحوَّل إلى MP4 على الجهاز نفسه، والملفات الطويلة تُحوَّل وتُشغَّل أجزاءً متتابعة نحو عشر دقائق للجزء دون دمجها كاملة في الذاكرة.</p>
   </header>
 
   <section class="card" aria-labelledby="pick-h">
@@ -231,10 +231,10 @@
 
     <div class="progresswrap" id="progresswrap" hidden>
       <div class="progresslabel">
-        <span id="progress-stage">جارٍ العمل…</span>
+        <span id="progress-stage">تقدم تحويل الجزء: جارٍ العمل…</span>
         <span id="progress-pct" aria-hidden="true">٠٪</span>
       </div>
-      <div class="bar" role="progressbar" id="progressbar" aria-label="تقدّم التحويل" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="bar" role="progressbar" id="progressbar" aria-label="تقدم تحويل الجزء" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="تقدم تحويل الجزء: صفر بالمئة">
         <div id="progress-fill"></div>
       </div>
       <div class="actions">
@@ -261,7 +261,7 @@
       <summary>اختصارات لوحة المفاتيح وحدود النسخة التجريبية</summary>
       <div class="body">
         <p><kbd>K</kbd> تشغيل أو إيقاف، <kbd>J</kbd> ترجيع ١٠ ثوانٍ، <kbd>L</kbd> تقديم ١٠ ثوانٍ، السهمان الأيمن والأيسر تقديم وترجيع ٥ ثوانٍ، <kbd>[</kbd> تأخير الترجمة نصف ثانية، <kbd>]</kbd> تقديمها نصف ثانية.</p>
-        <p>التحويل على الجهاز بطيء بطبيعته، خصوصًا إعادة الترميز على الجوال، وقد يفشل مع الأفلام الطويلة أو الملفات الكبيرة جدًا بسبب ذاكرة المتصفح. جرّب أولًا مقطعًا قصيرًا. الترجمة المضمّنة تُستخرج إن كانت نصية (SRT أو ASS مثلًا)، أما الترجمة المصوّرة داخل MKV فلا يمكن تحويلها إلى نص هنا.</p>
+        <p>التحويل على الجهاز بطيء بطبيعته، خصوصًا إعادة الترميز على الجوال. الملفات الطويلة تُقرأ من الجهاز دون نسخها كاملة في الذاكرة وتُحوَّل أجزاءً نحو عشر دقائق وتُشغَّل متتابعة، ويُحوَّل الجزء التالي أثناء تشغيل الحالي. مع ذلك قد يفشل جزء عالي الجودة جدًا على ذاكرة آيفون. الترجمة المضمّنة تُستخرج إن كانت نصية (SRT أو ASS مثلًا)، أما الترجمة المصوّرة داخل MKV فلا يمكن تحويلها إلى نص هنا.</p>
       </div>
     </details>
 
@@ -289,7 +289,8 @@
     videoFile: null, videoURL: null, convertedURL: null, ready: false,
     cues: [], cueSource: "", hasExternalSubs: false, offset: 0,
     currentCueIndex: -2, ffmpeg: null, ffmpegLoaded: false, busy: false,
-    cancelled: false, logLines: [], transcriptDirty: true, seeking: false
+    cancelled: false, logLines: [], transcriptDirty: true, seeking: false,
+    seg: null, segLen: 600
   };
 
   var FFMPEG_JS = "https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js";
@@ -328,6 +329,14 @@
     state.logLines.push(line);
     if (state.logLines.length > 400) state.logLines.splice(0, state.logLines.length-400);
     $("log").textContent = state.logLines.join("\n");
+  }
+
+  /* ---------- الوقت الكلي عبر الأجزاء ---------- */
+  function segStart(){ return state.seg ? state.seg.current * state.segLen : 0; }
+  function globalTime(){ return segStart() + (video.currentTime || 0); }
+  function totalDuration(){
+    if (state.seg && state.seg.duration) return state.seg.duration;
+    return isFinite(video.duration) ? video.duration : 0;
   }
 
   /* ---------- تحليل الترجمة SRT / VTT ---------- */
@@ -418,9 +427,7 @@
       b.setAttribute("aria-label", "الانتقال إلى " + fmtTime(cue.start) + ": " + cue.text.replace(/\n/g," "));
       b.addEventListener("click", function(){
         if (!state.ready) return;
-        video.currentTime = Math.max(0, cue.start - state.offset);
-        announce("انتقلت إلى " + fmtTime(video.currentTime) + ".");
-        updateCaption(true);
+        seekGlobal(Math.max(0, cue.start - state.offset));
       });
       frag.appendChild(b);
     });
@@ -436,7 +443,7 @@
       if (state.currentCueIndex !== -1 || force){ caption.textContent = ""; state.currentCueIndex = -1; }
       return;
     }
-    var t = video.currentTime + state.offset;
+    var t = globalTime() + state.offset;
     var idx = findCueIndex(state.cues, t);
     if (idx === state.currentCueIndex && !force) return;
     state.currentCueIndex = idx;
@@ -458,18 +465,23 @@
     });
   }
   function updateTimeUI(){
-    var dur = isFinite(video.duration) ? video.duration : 0;
-    timeLabel.textContent = fmtTime(video.currentTime) + " / " + fmtTime(dur);
+    var dur = totalDuration(), now = globalTime();
+    timeLabel.textContent = fmtTime(now) + " / " + fmtTime(dur);
     if (!state.seeking){
       seek.max = dur || 0;
-      seek.value = video.currentTime || 0;
+      seek.value = now || 0;
     }
     seek.setAttribute("aria-valuetext",
-      "الموضع " + fmtTime(video.currentTime) + " من " + fmtTime(dur));
+      "الموضع " + fmtTime(now) + " من " + fmtTime(dur) +
+      (state.seg ? "، الجزء " + (state.seg.current+1) + " من " + state.seg.count : ""));
   }
   video.addEventListener("loadedmetadata", updateTimeUI);
   video.addEventListener("durationchange", updateTimeUI);
-  video.addEventListener("timeupdate", function(){ updateTimeUI(); updateCaption(false); });
+  video.addEventListener("timeupdate", function(){
+    updateTimeUI(); updateCaption(false);
+    if (state.seg && !video.paused && isFinite(video.duration) &&
+        video.duration - video.currentTime < 90) ensureNextSegment();
+  });
   video.addEventListener("seeked", function(){ updateTimeUI(); updateCaption(true); });
   video.addEventListener("play", function(){
     playBtn.textContent = "⏸ إيقاف مؤقت";
@@ -482,6 +494,10 @@
     updateCaption(true);
   });
   video.addEventListener("ended", function(){
+    if (state.seg && state.seg.current + 1 < state.seg.count){
+      playSegment(state.seg.current + 1, 0, true, null);
+      return;
+    }
     announce("انتهى الفيديو.");
     caption.textContent = "";
     state.currentCueIndex = -1;
@@ -498,12 +514,33 @@
       if (p && p.catch) p.catch(function(){ announce("تعذّر بدء التشغيل. اضغط تشغيل مرة أخرى."); });
     } else video.pause();
   });
+  function seekGlobal(target){
+    if (!state.ready) return;
+    var dur = totalDuration();
+    target = Math.max(0, dur ? Math.min(target, Math.max(0, dur - 0.2)) : target);
+    if (!state.seg){
+      video.currentTime = target;
+      announce("الموضع الآن " + fmtTime(target) + " من " + fmtTime(dur) + ".");
+      updateCaption(true);
+      return;
+    }
+    var idx = Math.min(state.seg.count - 1, Math.floor(target / state.segLen));
+    var within = target - idx * state.segLen;
+    var wasPlaying = !video.paused;
+    if (idx === state.seg.current && state.seg.urls[idx]){
+      video.currentTime = within;
+      announce("الموضع الآن " + fmtTime(target) + " من " + fmtTime(dur) +
+               "، الجزء " + (idx+1) + " من " + state.seg.count + ".");
+      updateCaption(true);
+      return;
+    }
+    playSegment(idx, within, wasPlaying,
+      "الموضع الآن " + fmtTime(target) + " من " + fmtTime(dur) +
+      "، الجزء " + (idx+1) + " من " + state.seg.count + ".");
+  }
   function seekBy(delta){
     if (!state.ready) return;
-    var dur = isFinite(video.duration) ? video.duration : 0;
-    video.currentTime = Math.min(Math.max(0, video.currentTime + delta), dur || video.currentTime + delta);
-    announce("الموضع الآن " + fmtTime(video.currentTime) + " من " + fmtTime(dur) + ".");
-    updateCaption(true);
+    seekGlobal(globalTime() + delta);
   }
   $("back10").addEventListener("click", function(){ seekBy(-10); });
   $("fwd10").addEventListener("click", function(){ seekBy(10); });
@@ -511,13 +548,11 @@
   $("fwd30").addEventListener("click", function(){ seekBy(30); });
   seek.addEventListener("input", function(){
     state.seeking = true;
-    timeLabel.textContent = fmtTime(parseFloat(seek.value)) + " / " + fmtTime(video.duration);
+    timeLabel.textContent = fmtTime(parseFloat(seek.value)) + " / " + fmtTime(totalDuration());
   });
   seek.addEventListener("change", function(){
     state.seeking = false;
-    video.currentTime = parseFloat(seek.value) || 0;
-    announce("الموضع الآن " + fmtTime(video.currentTime) + ".");
-    updateCaption(true);
+    seekGlobal(parseFloat(seek.value) || 0);
   });
   $("speed").addEventListener("change", function(){
     video.playbackRate = parseFloat(this.value) || 1;
@@ -613,7 +648,8 @@
     $("progress-pct").textContent = p + "٪";
     $("progress-fill").style.width = p + "%";
     $("progressbar").setAttribute("aria-valuenow", String(p));
-    $("progressbar").setAttribute("aria-label", stage + " ـ " + p + " بالمئة");
+    $("progressbar").setAttribute("aria-label", stage);
+    $("progressbar").setAttribute("aria-valuetext", stage + ": " + p + " بالمئة");
   }
   function hideProgress(){ $("progresswrap").hidden = true; }
 
@@ -723,7 +759,12 @@
         if (m) streams.push({index: parseInt(m[1],10), lang: (m[2]||"").toLowerCase(),
                              type: m[3], codec: m[4].toLowerCase()});
       });
-      return streams;
+      var dur = 0;
+      lines.forEach(function(line){
+        var dm = /Duration:\s*(\d+):(\d+):([0-9.]+)/.exec(line);
+        if (dm) dur = parseInt(dm[1],10)*3600 + parseInt(dm[2],10)*60 + parseFloat(dm[3]);
+      });
+      return {streams: streams, duration: dur};
     });
   }
 
@@ -772,15 +813,223 @@
     return " وُجدت ترجمة مضمّنة أيضًا، ويمكن تنزيلها من زر تنزيل الترجمة المستخرجة، وبقيت ترجمتك الخارجية مستخدمة.";
   }
 
-  function writeInput(ff){
-    var ext = extOf(state.videoFile.name) || "mkv";
-    var name = "input." + ext.replace(/[^a-z0-9]/g, "");
-    return state.videoFile.arrayBuffer().then(function(buf){
-      return ff.writeFile(name, new Uint8Array(buf)).then(function(){ return name; });
-    });
+  /* تركيب الملف بـ WORKERFS: يقرأه المحرك من الجهاز على دفعات دون نسخه
+     كاملًا في ذاكرة WebAssembly. عند تعذّره نرجع للنسخ للملفات الصغيرة. */
+  function mountInput(ff, file){
+    var ext = (extOf(file.name) || "mkv").replace(/[^a-z0-9]/g, "");
+    var name = "input." + ext;
+    var safe = new File([file], name, {type: file.type || ""});
+    function fallback(){
+      if (file.size > 300*1024*1024)
+        return Promise.reject(new Error("تعذّرت قراءة الملف دون نسخه في الذاكرة على هذا المتصفح، وحجمه " +
+          fmtSize(file.size) + " أكبر من أن يُنسخ بأمان. جرّب متصفحًا آخر أو كمبيوتر."));
+      return file.arrayBuffer().then(function(buf){
+        return ff.writeFile(name, new Uint8Array(buf)).then(function(){
+          logLine("WORKERFS unavailable; input copied into memory");
+          return {path:name, mounted:false, name:name};
+        });
+      });
+    }
+    if (!ff.mount) return fallback();
+    return ff.createDir("/input").catch(function(){})
+      .then(function(){ return ff.mount("WORKERFS", {files:[safe]}, "/input"); })
+      .then(function(){
+        logLine("input mounted with WORKERFS (no full copy in memory)");
+        return {path:"/input/" + name, mounted:true, name:name};
+      })
+      .catch(function(err){
+        logLine("WORKERFS mount failed: " + errText(err));
+        return fallback();
+      });
+  }
+  function unmountInput(ff, mount){
+    if (!ff || !mount) return;
+    try {
+      var pr = mount.mounted ? ff.unmount("/input") : ff.deleteFile(mount.name);
+      if (pr && pr.catch) pr.catch(function(){});
+    } catch(e){}
   }
   function cleanupFiles(ff, names){
     names.forEach(function(n){ try { var p = ff.deleteFile(n); if (p && p.catch) p.catch(function(){}); } catch(e){} });
+  }
+
+  function buildAttempts(inputPath, streams, startSec, lenSec, outName){
+    var a = streams.filter(function(x){ return x.type === "Audio"; })[0];
+    var riskyAudio = a && ["ac3","eac3","dts","truehd","flac","opus","vorbis","pcm_s16le","mp2"]
+      .indexOf(a.codec) !== -1;
+    var seekArgs = [], lenArgs = [];
+    if (startSec !== null && startSec !== undefined){
+      seekArgs = ["-ss", String(startSec)];
+      lenArgs = ["-t", String(lenSec)];
+    }
+    var attempts = [];
+    if (!riskyAudio) attempts.push({
+      label:"نسخ المسارات إلى MP4 دون إعادة ترميز",
+      args:["-hide_banner","-y"].concat(seekArgs,["-i",inputPath],lenArgs,
+        ["-map","0:v:0","-map","0:a:0?","-c","copy","-movflags","+faststart",
+         "-avoid_negative_ts","make_zero",outName])
+    });
+    attempts.push({
+      label:"نسخ الفيديو وتحويل الصوت إلى AAC",
+      args:["-hide_banner","-y"].concat(seekArgs,["-i",inputPath],lenArgs,
+        ["-map","0:v:0","-map","0:a:0?","-c:v","copy","-c:a","aac","-b:a","160k","-ac","2",
+         "-movflags","+faststart","-avoid_negative_ts","make_zero",outName])
+    });
+    attempts.push({
+      label:"إعادة ترميز الفيديو والصوت ـ قد يستغرق وقتًا طويلًا",
+      args:["-hide_banner","-y"].concat(seekArgs,["-i",inputPath],lenArgs,
+        ["-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","veryfast","-crf","23",
+         "-pix_fmt","yuv420p","-vf","scale='min(1920,iw)':-2",
+         "-c:a","aac","-b:a","160k","-ac","2","-movflags","+faststart",
+         "-avoid_negative_ts","make_zero",outName])
+    });
+    return attempts;
+  }
+
+  function tryAttempts(ff, attempts, outName, stageLabel){
+    function attempt(i){
+      if (state.cancelled) return Promise.reject(new Error("cancelled"));
+      if (i >= attempts.length)
+        return Promise.reject(new Error("فشلت كل محاولات التحويل. قد تكون صيغة الفيديو غير مدعومة، أو الجزء أكبر من ذاكرة المتصفح."));
+      var att = attempts[i];
+      state.progressStage = stageLabel;
+      setProgress(stageLabel, 0);
+      logLine("attempt: " + att.label + " | " + stageLabel);
+      cleanupFiles(ff, [outName]);
+      return ff.exec(att.args).then(function(code){
+        if (state.cancelled) throw new Error("cancelled");
+        if (code !== 0){ logLine("attempt failed " + code + ": " + att.label); return attempt(i+1); }
+        return ff.readFile(outName).then(function(data){
+          var blob = new Blob([data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)],
+                              {type:"video/mp4"});
+          cleanupFiles(ff, [outName]);
+          var url = URL.createObjectURL(blob);
+          return testPlayable(url, 8000).then(function(res){
+            if (!res.ok){ URL.revokeObjectURL(url); return attempt(i+1); }
+            return {url:url, label:att.label, duration:res.duration};
+          });
+        });
+      }).catch(function(err){
+        if (state.cancelled || (err && err.message === "cancelled")) throw err;
+        logLine("attempt error: " + errText(err));
+        return attempt(i+1);
+      });
+    }
+    return attempt(0);
+  }
+
+  /* ---------- التشغيل بالأجزاء ---------- */
+  function segStageLabel(idx){
+    return "تقدم تحويل الجزء " + (idx+1) + " من " + state.seg.count;
+  }
+  function convertSegment(idx){
+    var seg = state.seg;
+    if (!seg) return Promise.reject(new Error("لا يوجد تشغيل بالأجزاء."));
+    if (seg.urls[idx]) return Promise.resolve(seg.urls[idx]);
+    if (seg.promises[idx]) return seg.promises[idx];
+    var start = idx * state.segLen;
+    var len = Math.min(state.segLen, Math.max(1, seg.duration - start));
+    var outName = "segment-" + idx + ".mp4";
+    setProgress(segStageLabel(idx), 0);
+    seg.chain = (seg.chain || Promise.resolve()).catch(function(){});
+    var pr = seg.chain.then(function(){
+      if (seg.urls[idx]) return seg.urls[idx];
+      return tryAttempts(seg.ff,
+        buildAttempts(seg.inputPath, seg.streams, start, len, outName),
+        outName, segStageLabel(idx));
+    }).then(function(result){
+        if (typeof result === "string") return result;
+        seg.urls[idx] = result.url;
+        seg.method = result.label;
+        setProgress(segStageLabel(idx), 100);
+        logLine("segment " + (idx+1) + "/" + seg.count + " ready, duration " + result.duration);
+        return result.url;
+      })
+      .catch(function(err){
+        seg.promises[idx] = null;
+        throw err;
+      });
+    seg.promises[idx] = pr;
+    seg.chain = pr;
+    return pr;
+  }
+  function pruneSegments(keepIdx){
+    var seg = state.seg;
+    if (!seg) return;
+    Object.keys(seg.urls).forEach(function(k){
+      var i = parseInt(k,10);
+      if (Math.abs(i - keepIdx) > 1 && seg.urls[i]){
+        URL.revokeObjectURL(seg.urls[i]);
+        seg.urls[i] = null; seg.promises[i] = null;
+      }
+    });
+  }
+  function ensureNextSegment(){
+    var seg = state.seg;
+    if (!seg || state.cancelled) return;
+    var next = seg.current + 1;
+    if (next >= seg.count || seg.urls[next] || seg.promises[next]) return;
+    /* تحويل الجزء التالي في الخلفية أثناء تشغيل الحالي، دون إعلانات
+       متكررة تزعج قراءة الترجمة؛ الشريط وحده يبيّن التقدم عند فحصه. */
+    convertSegment(next).then(function(){
+      if (state.seg === seg && seg.current === next - 1) hideProgress();
+    }).catch(function(err){
+      if (!state.cancelled)
+        logLine("next segment conversion failed: " + errText(err));
+    });
+  }
+  function playSegment(idx, within, autoplay, message){
+    var seg = state.seg;
+    if (!seg) return Promise.resolve();
+    var needWait = !seg.urls[idx];
+    if (needWait){
+      video.pause();
+      announce("جارٍ تحويل الجزء " + (idx+1) + " من " + seg.count + ". انتظر اكتمال شريط تقدم تحويل الجزء.");
+    }
+    return convertSegment(idx).then(function(url){
+      if (state.seg !== seg) return;
+      seg.current = idx;
+      pruneSegments(idx);
+      var rate = video.playbackRate || 1;
+      state.videoURL = url;
+      video.src = url;
+      video.load();
+      setReady(true);
+      var applied = false;
+      function applyPos(){
+        if (applied) return; applied = true;
+        try { video.currentTime = Math.max(0, within || 0); } catch(e){}
+        video.playbackRate = rate;
+        updateTimeUI(); updateCaption(true);
+        if (message) announce(message);
+        if (autoplay){
+          var p = video.play();
+          if (p && p.catch) p.catch(function(){ announce("الجزء جاهز، اضغط تشغيل."); });
+        }
+        ensureNextSegment();
+      }
+      video.addEventListener("loadedmetadata", applyPos, {once:true});
+      setTimeout(applyPos, 1500);
+      hideProgress();
+    }).catch(function(err){
+      hideProgress();
+      if (state.cancelled || (err && err.message === "cancelled")){
+        announce("أُلغي تحويل الجزء. الأجزاء الجاهزة ما زالت قابلة للتشغيل.");
+      } else {
+        var msg = friendlyError(err, state.videoFile);
+        showError("فشل تحويل الجزء " + (idx+1) + " من " + seg.count + ": " + msg, true);
+        announce("فشل تحويل الجزء " + (idx+1) + ". " + msg);
+      }
+    });
+  }
+  function resetSegments(){
+    if (state.seg){
+      Object.keys(state.seg.urls).forEach(function(k){
+        if (state.seg.urls[k]) URL.revokeObjectURL(state.seg.urls[k]);
+      });
+      unmountInput(state.seg.ff, state.seg.mount);
+      state.seg = null;
+    }
   }
 
   function runConversion(){
@@ -789,121 +1038,68 @@
     state.busy = true; state.cancelled = false;
     $("convert-btn").disabled = true; $("extract-btn").disabled = true;
     var file = state.videoFile;
-    if (file.size > 300*1024*1024 && state.largeConfirmedFor !== file){
-      /* التحويل ينسخ الملف كاملًا في ذاكرة المتصفح أكثر من مرة، فملف
-         بنحو ٥٠٠ ميغابايت قد يتجاوز حد ذاكرة آيفون ويُقتل التبويب. */
-      state.largeConfirmedFor = file;
-      state.busy = false;
-      $("convert-btn").disabled = false; $("extract-btn").disabled = false;
-      var warn = "تحذير قبل التحويل: حجم ملفك " + fmtSize(file.size) +
-        "، والتحويل على الجهاز ينسخه كاملًا في ذاكرة المتصفح، فقد يفشل أو يُغلق التبويب خصوصًا على آيفون. " +
-        "الأضمن تجربة مقطع أصغر أولًا، أو التحويل على كمبيوتر. إن أردت المحاولة رغم ذلك اضغط زر «تحويل الفيديو إلى MP4 على الجهاز» مرة أخرى.";
-      showError(warn, true);
-      announce(warn);
-      return;
-    }
-    if (file.size > 150*1024*1024)
-      announce("تنبيه: ملفك كبير، حجمه " + fmtSize(file.size) + "، وقد يفشل التحويل بسبب ذاكرة المتصفح خصوصًا على الجوال. سأحاول على أي حال.");
-    var ff = null, inputName = null;
+    var ff = null, mount = null;
+    resetSegments();
 
     ensureFFmpeg()
     .then(function(instance){
       ff = instance;
-      setProgress("قراءة ملف الفيديو على الجهاز", 0);
-      announce("جارٍ قراءة الملف وفحص مساراته على الجهاز.");
-      return writeInput(ff);
+      setProgress("تقدم تحويل الجزء: قراءة ملف الفيديو على الجهاز", 0);
+      announce("جارٍ قراءة الملف وفحص مساراته على الجهاز دون نسخه كاملًا في الذاكرة.");
+      return mountInput(ff, file);
     })
-    .then(function(name){
-      inputName = name;
-      return probeStreams(ff, inputName);
-    })
-    .then(function(streams){
-      state.lastStreams = streams;
-      var v = streams.filter(function(s){ return s.type === "Video"; })[0];
-      var a = streams.filter(function(s){ return s.type === "Audio"; })[0];
-      logLine("streams: " + JSON.stringify(streams));
-      if (!v) throw new Error("لم أجد مسار فيديو داخل هذا الملف. تأكد أنه ملف فيديو سليم.");
-      return extractEmbeddedSubs(ff, inputName, streams).then(function(subResult){
-        return {streams:streams, video:v, audio:a, subResult:subResult};
+    .then(function(m){
+      mount = m;
+      return probeStreams(ff, mount.path).then(function(probe){
+        return {mount:m, streams:probe.streams, duration:probe.duration};
       });
     })
     .then(function(info){
-      var riskyAudio = info.audio && ["ac3","eac3","dts","truehd","flac","opus","vorbis","pcm_s16le","mp2"]
-        .indexOf(info.audio.codec) !== -1;
-      var attempts = [];
-      if (!riskyAudio) attempts.push({
-        label:"نسخ المسارات إلى MP4 دون إعادة ترميز",
-        args:["-hide_banner","-y","-i",inputName,"-map","0:v:0","-map","0:a:0?",
-              "-c","copy","-movflags","+faststart","output.mp4"]
-      });
-      attempts.push({
-        label:"نسخ الفيديو وتحويل الصوت إلى AAC",
-        args:["-hide_banner","-y","-i",inputName,"-map","0:v:0","-map","0:a:0?",
-              "-c:v","copy","-c:a","aac","-b:a","160k","-ac","2",
-              "-movflags","+faststart","output.mp4"]
-      });
-      attempts.push({
-        label:"إعادة ترميز الفيديو والصوت ـ قد يستغرق وقتًا طويلًا",
-        args:["-hide_banner","-y","-i",inputName,"-map","0:v:0","-map","0:a:0?",
-              "-c:v","libx264","-preset","veryfast","-crf","23","-pix_fmt","yuv420p",
-              "-vf","scale='min(1920,iw)':-2",
-              "-c:a","aac","-b:a","160k","-ac","2",
-              "-movflags","+faststart","output.mp4"]
-      });
-
-      function tryAttempt(i){
-        if (state.cancelled) return Promise.reject(new Error("cancelled"));
-        if (i >= attempts.length)
-          return Promise.reject(new Error("فشلت كل محاولات التحويل. قد تكون صيغة الفيديو غير مدعومة، أو الملف أكبر من ذاكرة المتصفح."));
-        var attempt = attempts[i];
-        state.progressStage = attempt.label;
-        setProgress(attempt.label, 0);
-        announce("بدأت مرحلة: " + attempt.label + ".");
-        cleanupFiles(ff, ["output.mp4"]);
-        return ff.exec(attempt.args).then(function(code){
-          if (state.cancelled) throw new Error("cancelled");
-          if (code !== 0){
-            logLine("attempt failed with code " + code + ": " + attempt.label);
-            return tryAttempt(i+1);
-          }
-          return ff.readFile("output.mp4").then(function(data){
-            var blob = new Blob([data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)],
-                                {type:"video/mp4"});
-            var url = URL.createObjectURL(blob);
-            return testPlayable(url, 8000).then(function(res){
-              if (!res.ok){
-                URL.revokeObjectURL(url);
-                logLine("converted file not playable in this browser: " + attempt.label);
-                return tryAttempt(i+1);
-              }
-              return {url:url, label:attempt.label};
-            });
-          });
-        }).catch(function(err){
-          if (state.cancelled || (err && err.message === "cancelled")) throw err;
-          logLine("attempt error: " + (err && err.message));
-          return tryAttempt(i+1);
-        });
-      }
-      return tryAttempt(0).then(function(result){
-        return {result:result, subResult:info.subResult};
+      state.lastStreams = info.streams;
+      var v = info.streams.filter(function(x){ return x.type === "Video"; })[0];
+      logLine("streams: " + JSON.stringify(info.streams) + " duration: " + info.duration);
+      if (!v) throw new Error("لم أجد مسار فيديو داخل هذا الملف. تأكد أنه ملف فيديو سليم.");
+      return extractEmbeddedSubs(ff, info.mount.path, info.streams).then(function(subResult){
+        info.subResult = subResult;
+        return info;
       });
     })
-    .then(function(out){
-      state.progressStage = null;
-      hideProgress();
-      if (state.convertedURL) URL.revokeObjectURL(state.convertedURL);
-      state.convertedURL = out.result.url;
-      var dl = $("dl-mp4");
-      dl.href = out.result.url;
-      dl.download = (file.name.replace(/\.[^.]+$/, "") || "video") + ".mp4";
-      dl.hidden = false;
-      var subMsg = applyExtracted(out.subResult);
-      if (!out.subResult.found && out.subResult.bitmap)
+    .then(function(info){
+      var subMsg = applyExtracted(info.subResult);
+      if (!info.subResult.found && info.subResult.bitmap)
         subMsg = " توجد ترجمة مضمّنة مصوّرة لا يمكن تحويلها إلى نص هنا، فأضف ملف SRT خارجيًا إن أردت الترجمة.";
-      setVideoSource(out.result.url,
-        "اكتمل التحويل إلى MP4 بطريقة: " + out.result.label + "." + subMsg +
-        " الفيديو جاهز، اضغط تشغيل.", true);
+      var count = info.duration > 0 ? Math.ceil(info.duration / state.segLen) : 1;
+      if (count > 1){
+        state.seg = {
+          ff: ff, mount: mount, inputPath: mount.path, streams: info.streams,
+          duration: info.duration, count: count, current: 0,
+          urls: {}, promises: {}, method: "", chain: null
+        };
+        announce("سيُشغَّل الفيديو في " + count + " أجزاء متتابعة، نحو " +
+                 Math.round(state.segLen/60) + " دقائق للجزء، دون دمجه كاملًا في الذاكرة." + subMsg);
+        state.busy = false;
+        $("convert-btn").disabled = false; $("extract-btn").disabled = false;
+        return playSegment(0, 0, false,
+          "الجزء الأول من " + count + " جاهز." + subMsg +
+          " اضغط تشغيل، وسيُحوَّل الجزء التالي أثناء التشغيل.").then(function(){
+          playBtn.focus();
+        });
+      }
+      return tryAttempts(ff, buildAttempts(mount.path, info.streams, null, null, "output.mp4"),
+                         "output.mp4", "تقدم تحويل الجزء ١ من ١")
+        .then(function(result){
+          state.progressStage = null;
+          hideProgress();
+          if (state.convertedURL) URL.revokeObjectURL(state.convertedURL);
+          state.convertedURL = result.url;
+          var dl = $("dl-mp4");
+          dl.href = result.url;
+          dl.download = (file.name.replace(/\.[^.]+$/, "") || "video") + ".mp4";
+          dl.hidden = false;
+          setVideoSource(result.url,
+            "اكتمل التحويل إلى MP4 بطريقة: " + result.label + "." + subMsg +
+            " الفيديو جاهز، اضغط تشغيل.", true);
+        });
     })
     .catch(function(err){
       state.progressStage = null;
@@ -915,10 +1111,11 @@
         showError("فشل التحويل: " + msg, true);
         announce("فشل التحويل. " + msg);
       }
+      if (!state.seg) unmountInput(ff, mount);
     })
     .then(function(){
       state.busy = false;
-      if (ff && inputName) cleanupFiles(ff, [inputName, "output.mp4"]);
+      if (!state.seg) unmountInput(ff, mount);
       $("convert-btn").disabled = !state.videoFile;
       $("extract-btn").disabled = !state.videoFile;
     });
@@ -929,20 +1126,22 @@
     hideError();
     state.busy = true; state.cancelled = false;
     $("convert-btn").disabled = true; $("extract-btn").disabled = true;
-    var ff = null, inputName = null;
+    var ff = null, mount = null;
     ensureFFmpeg()
     .then(function(instance){
       ff = instance;
-      setProgress("فحص الترجمة المضمّنة", 0);
+      setProgress("تقدم تحويل الجزء: فحص الترجمة المضمّنة", 0);
       announce("جارٍ فحص الفيديو بحثًا عن ترجمة مضمّنة.");
-      return writeInput(ff);
+      if (state.seg && state.seg.ff === ff)
+        return {path: state.seg.inputPath, mounted:true, name:"", shared:true};
+      return mountInput(ff, state.videoFile);
     })
-    .then(function(name){
-      inputName = name;
-      return probeStreams(ff, inputName);
+    .then(function(m){
+      mount = m;
+      return probeStreams(ff, mount.path);
     })
-    .then(function(streams){
-      return extractEmbeddedSubs(ff, inputName, streams);
+    .then(function(probe){
+      return extractEmbeddedSubs(ff, mount.path, probe.streams);
     })
     .then(function(result){
       hideProgress();
@@ -969,7 +1168,7 @@
     })
     .then(function(){
       state.busy = false;
-      if (ff && inputName) cleanupFiles(ff, [inputName]);
+      if (!(mount && mount.shared)) unmountInput(ff, mount);
       $("convert-btn").disabled = !state.videoFile;
       $("extract-btn").disabled = !state.videoFile;
     });
@@ -979,6 +1178,7 @@
   $("extract-btn").addEventListener("click", runExtractOnly);
   $("cancel-btn").addEventListener("click", function(){
     state.cancelled = true;
+    if (state.seg) state.seg.promises = {};
     if (state.ffmpeg){
       try { state.ffmpeg.terminate(); } catch(e){}
       state.ffmpeg = null; state.ffmpegLoaded = false;
@@ -991,6 +1191,11 @@
   function onVideoFile(file){
     if (!file) return;
     hideError();
+    if (state.seg && state.ffmpeg){
+      try { state.ffmpeg.terminate(); } catch(e){}
+      state.ffmpeg = null; state.ffmpegLoaded = false;
+    }
+    resetSegments();
     state.videoFile = file;
     state.convertedURL = null;
     $("dl-mp4").hidden = true;
@@ -1065,7 +1270,10 @@
   updateTimeUI();
 
   // للاختبار المحلي فقط
-  window.__accessiblePlayerTest = { parseSubtitles: parseSubtitles, findCueIndex: findCueIndex };
+  window.__accessiblePlayerTest = { parseSubtitles: parseSubtitles, findCueIndex: findCueIndex,
+    onVideoFile: onVideoFile, onSubtitleFile: onSubtitleFile, state: state,
+    seekGlobal: seekGlobal,
+    setSegmentLength: function(sec){ state.segLen = sec; } };
 })();
 </script>
 </body>
