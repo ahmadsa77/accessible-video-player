@@ -648,12 +648,31 @@
     });
   }
 
+  function errText(err){
+    if (!err) return "";
+    if (typeof err === "string") return err;
+    return err.message || err.name || String(err);
+  }
+  function loadFFmpegLibrary(){
+    /* إصلاح جذري: مكتبة ffmpeg.js تنشئ العامل بنوع module عند تمرير
+       classWorkerURL، وعامل module لا يملك importScripts فيفشل استيراد
+       نواة UMD برسالة failed to import ffmpeg-core.js. لذلك ننزّل المكتبة
+       ونحوّل نوع العامل إلى كلاسيكي قبل تحميلها. */
+    return fetch(FFMPEG_JS).then(function(res){
+      if (!res.ok) throw new Error("http " + res.status + " عند تنزيل مكتبة التحويل");
+      return res.text();
+    }).then(function(code){
+      var patched = code.replace('{type:"module"}', '{type:void 0}');
+      var url = URL.createObjectURL(new Blob([patched], {type:"text/javascript"}));
+      return loadScript(url);
+    });
+  }
   function ensureFFmpeg(){
     if (state.ffmpeg && state.ffmpegLoaded) return Promise.resolve(state.ffmpeg);
     announce("جارٍ تجهيز محرك التحويل على الجهاز. أول مرة يُنزَّل المحرك من الإنترنت وقد يستغرق وقتًا.");
     setProgress("تنزيل محرك التحويل ffmpeg.wasm", 0);
     var chain = Promise.resolve();
-    if (!(window.FFmpegWASM && window.FFmpegWASM.FFmpeg)) chain = loadScript(FFMPEG_JS);
+    if (!(window.FFmpegWASM && window.FFmpegWASM.FFmpeg)) chain = loadFFmpegLibrary();
     return chain.then(function(){
       if (!(window.FFmpegWASM && window.FFmpegWASM.FFmpeg))
         throw new Error("لم يُحمَّل محرك التحويل.");
@@ -675,7 +694,22 @@
       state.ffmpeg = ff;
       return ff.load({classWorkerURL: urls[0], coreURL: urls[1], wasmURL: urls[2]})
         .then(function(){ state.ffmpegLoaded = true; return ff; });
+    }).catch(function(err){
+      if (state.ffmpeg){ try { state.ffmpeg.terminate(); } catch(e){} }
+      state.ffmpeg = null; state.ffmpegLoaded = false;
+      throw new Error("تعذّر تشغيل محرك التحويل على هذا المتصفح. السبب التقني: " + errText(err));
     });
+  }
+  function friendlyError(err, file){
+    var raw = errText(err);
+    logLine("error: " + raw);
+    if (/تعذّر تشغيل محرك التحويل/.test(raw)) return raw;
+    if (/script|fetch|network|http/i.test(raw))
+      return "تعذّر تنزيل محرك التحويل من الإنترنت. تحقق من الاتصال ثم أعد المحاولة، فالتنزيل مطلوب أول مرة فقط. السبب التقني: " + raw;
+    if (/memory|allocation|abort|out of bounds|detached/i.test(raw))
+      return "نفدت ذاكرة المتصفح أثناء التحويل" + (file ? "، وحجم ملفك " + fmtSize(file.size) : "") +
+        ". جرّب مقطعًا أقصر أو أصغر، أو حوّل الملف على كمبيوتر. السبب التقني: " + raw;
+    return raw || "خطأ بلا تفاصيل من المتصفح.";
   }
 
   function probeStreams(ff, inputName){
@@ -715,7 +749,7 @@
         return ff.readFile(out).then(function(data){
           var text = decodeSubtitleBytes(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
           var cues = parseSubtitles(text);
-          try { ff.deleteFile(out); } catch(e){}
+          try { var dp = ff.deleteFile(out); if (dp && dp.catch) dp.catch(function(){}); } catch(e){}
           if (!cues.length) return {found:false, bitmap:false};
           var blob = new Blob([text], {type:"text/plain;charset=utf-8"});
           var dl = $("dl-srt");
@@ -746,7 +780,7 @@
     });
   }
   function cleanupFiles(ff, names){
-    names.forEach(function(n){ try { ff.deleteFile(n); } catch(e){} });
+    names.forEach(function(n){ try { var p = ff.deleteFile(n); if (p && p.catch) p.catch(function(){}); } catch(e){} });
   }
 
   function runConversion(){
@@ -755,8 +789,21 @@
     state.busy = true; state.cancelled = false;
     $("convert-btn").disabled = true; $("extract-btn").disabled = true;
     var file = state.videoFile;
-    if (file.size > 1500*1024*1024)
-      announce("تنبيه: الملف كبير جدًا، وقد يفشل التحويل بسبب ذاكرة المتصفح، خصوصًا على الجوال. سأحاول على أي حال.");
+    if (file.size > 300*1024*1024 && state.largeConfirmedFor !== file){
+      /* التحويل ينسخ الملف كاملًا في ذاكرة المتصفح أكثر من مرة، فملف
+         بنحو ٥٠٠ ميغابايت قد يتجاوز حد ذاكرة آيفون ويُقتل التبويب. */
+      state.largeConfirmedFor = file;
+      state.busy = false;
+      $("convert-btn").disabled = false; $("extract-btn").disabled = false;
+      var warn = "تحذير قبل التحويل: حجم ملفك " + fmtSize(file.size) +
+        "، والتحويل على الجهاز ينسخه كاملًا في ذاكرة المتصفح، فقد يفشل أو يُغلق التبويب خصوصًا على آيفون. " +
+        "الأضمن تجربة مقطع أصغر أولًا، أو التحويل على كمبيوتر. إن أردت المحاولة رغم ذلك اضغط زر «تحويل الفيديو إلى MP4 على الجهاز» مرة أخرى.";
+      showError(warn, true);
+      announce(warn);
+      return;
+    }
+    if (file.size > 150*1024*1024)
+      announce("تنبيه: ملفك كبير، حجمه " + fmtSize(file.size) + "، وقد يفشل التحويل بسبب ذاكرة المتصفح خصوصًا على الجوال. سأحاول على أي حال.");
     var ff = null, inputName = null;
 
     ensureFFmpeg()
@@ -864,11 +911,7 @@
       if (state.cancelled || (err && err.message === "cancelled")){
         announce("أُلغي التحويل. يمكنك اختيار ملف آخر أو إعادة المحاولة.");
       } else {
-        var msg = (err && err.message) || "حدث خطأ غير متوقع.";
-        if (/script|fetch|network|http/i.test(msg))
-          msg = "تعذّر تنزيل محرك التحويل. تحقق من الاتصال بالإنترنت ثم أعد المحاولة، فالتنزيل مطلوب أول مرة فقط.";
-        else if (/memory|allocation|abort/i.test(msg))
-          msg = "نفدت ذاكرة المتصفح أثناء التحويل. جرّب مقطعًا أقصر أو أصغر، أو حوّل الملف على كمبيوتر.";
+        var msg = friendlyError(err, file);
         showError("فشل التحويل: " + msg, true);
         announce("فشل التحويل. " + msg);
       }
@@ -919,9 +962,7 @@
       if (state.cancelled || (err && err.message === "cancelled")){
         announce("أُلغيت العملية.");
       } else {
-        var msg = (err && err.message) || "حدث خطأ غير متوقع.";
-        if (/script|fetch|network|http/i.test(msg))
-          msg = "تعذّر تنزيل محرك التحويل. تحقق من الاتصال بالإنترنت ثم أعد المحاولة.";
+        var msg = friendlyError(err, state.videoFile);
         showError("فشل استخراج الترجمة: " + msg, true);
         announce("فشل استخراج الترجمة. " + msg);
       }
