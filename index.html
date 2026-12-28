@@ -215,8 +215,22 @@
     </div>
 
     <label class="check">
-      <input type="checkbox" id="announce-toggle" checked>
-      إعلان سطر الترجمة لقارئ الشاشة أثناء التشغيل
+      <input type="checkbox" id="tts-toggle" checked>
+      قراءة سطر الترجمة بصوت الجهاز أثناء التشغيل
+    </label>
+    <label>سرعة قراءة الترجمة
+      <select id="tts-rate" aria-label="سرعة قراءة الترجمة بصوت الجهاز">
+        <option value="0.75">٠٫٧٥× بطيئة</option>
+        <option value="1">١× عادية</option>
+        <option value="1.25" selected>١٫٢٥×</option>
+        <option value="1.5">١٫٥× سريعة</option>
+        <option value="1.75">١٫٧٥×</option>
+        <option value="2">٢× سريعة جدًا</option>
+      </select>
+    </label>
+    <label class="check">
+      <input type="checkbox" id="announce-toggle">
+      إعلان سطر الترجمة لقارئ الشاشة أيضًا (اختياري، مطفأ افتراضيًا حتى لا تتضاعف القراءة)
     </label>
   </section>
 
@@ -284,7 +298,7 @@
     </details>
   </section>
 
-  <footer>تطوير أحمد سهلي ـ إصدار ١٫١</footer>
+  <footer>تطوير أحمد سهلي ـ إصدار ١٫٢</footer>
 </main>
 
 <script>
@@ -293,7 +307,9 @@
 
   var $ = function(id){ return document.getElementById(id); };
   var video = $("video"), caption = $("caption"), captionLive = $("caption-live"), statusEl = $("status"), errorEl = $("error");
-  var announceCaptions = true, captionLiveTimer = null;
+  var announceCaptions = false, captionLiveTimer = null;
+  var speakCaptions = true, speechRate = 1.25, speechToken = 0, speechPrimed = false;
+  var duckedVolume = null;
   var playBtn = $("play-btn"), seek = $("seek"), timeLabel = $("time-label");
   var offsetLabel = $("offset-label");
 
@@ -449,6 +465,60 @@
     if (this.open) renderTranscript();
   });
 
+  /* ---------- قراءة الترجمة بصوت الجهاز ---------- */
+  /* حل جذري بديل عن منطقة الإعلان: نطق مباشر بصوت الجهاز العربي عند وقت
+     السطر، لأن aria-live لم تصل إلى VoiceOver عند أحمد رغم كل المحاولات.
+     كل سطر جديد يلغي السابق حتى لا تتراكم الأسطر خلف المشهد، ويُخفَض
+     صوت الفيديو أثناء النطق ثم يُعاد كما كان. */
+  function arabicVoice(){
+    if (!("speechSynthesis" in window)) return null;
+    var voices = window.speechSynthesis.getVoices() || [];
+    for (var i = 0; i < voices.length; i++){
+      if (/^ar([-_]|$)/i.test(voices[i].lang || "")) return voices[i];
+    }
+    return null;
+  }
+  if ("speechSynthesis" in window && window.speechSynthesis.addEventListener){
+    window.speechSynthesis.addEventListener("voiceschanged", arabicVoice);
+  }
+  function restoreVolume(){
+    if (duckedVolume !== null){ try { video.volume = duckedVolume; } catch(e){} duckedVolume = null; }
+  }
+  function stopCaptionSpeech(){
+    speechToken++;
+    if ("speechSynthesis" in window){ try { window.speechSynthesis.cancel(); } catch(e){} }
+    restoreVolume();
+  }
+  function primeSpeech(){
+    /* سفاري آيفون يشترط بدء النطق من لمسة المستخدم؛ نطق فارغ عند ضغط
+       تشغيل يفتح الباب لأسطر لاحقة دون تدخل. */
+    if (speechPrimed || !speakCaptions || !("speechSynthesis" in window)) return;
+    speechPrimed = true;
+    try {
+      var u = new SpeechSynthesisUtterance(" ");
+      u.volume = 0; u.lang = "ar-SA";
+      window.speechSynthesis.speak(u);
+    } catch(e){}
+  }
+  function speakCaption(text){
+    if (!speakCaptions || state.suppressSpeak || video.paused || video.ended) return;
+    if (!("speechSynthesis" in window)) return;
+    var clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (!clean) return;
+    var token = ++speechToken;
+    try { window.speechSynthesis.cancel(); } catch(e){}
+    if (duckedVolume === null) duckedVolume = video.volume;
+    try { video.volume = Math.min(duckedVolume, duckedVolume * 0.2); } catch(e){}
+    var u = new SpeechSynthesisUtterance(clean);
+    u.lang = "ar-SA";
+    var v = arabicVoice();
+    if (v) u.voice = v;
+    u.rate = speechRate;
+    u.onend = u.onerror = function(){ if (token === speechToken) restoreVolume(); };
+    try { window.speechSynthesis.speak(u); }
+    catch(e){ if (token === speechToken) restoreVolume(); }
+  }
+
   /* ---------- عرض الترجمة متزامنة ---------- */
   function announceCaption(text){
     if (!announceCaptions) return;
@@ -467,7 +537,7 @@
     if (idx === prev && !force) return;
     state.currentCueIndex = idx;
     caption.textContent = idx >= 0 ? state.cues[idx].text : "";
-    if (idx >= 0 && idx !== prev) announceCaption(state.cues[idx].text);
+    if (idx >= 0 && idx !== prev){ speakCaption(state.cues[idx].text); announceCaption(state.cues[idx].text); }
   }
   /* فحص دوري كل ربع ثانية أثناء التشغيل، بنفس آلية مترجم الوسائط الناجحة
      على VoiceOver. حلقة requestAnimationFrame تتوقف في سفاري عند ملء
@@ -505,7 +575,7 @@
     if (state.seg && !video.paused && isFinite(video.duration) &&
         video.duration - video.currentTime < 90) ensureNextSegment();
   });
-  video.addEventListener("seeked", function(){ updateTimeUI(); updateCaption(true); });
+  video.addEventListener("seeked", function(){ state.suppressSpeak = false; updateTimeUI(); state.currentCueIndex = -2; updateCaption(true); });
   video.addEventListener("play", function(){
     playBtn.textContent = "⏸ إيقاف مؤقت";
     playBtn.setAttribute("aria-label", "إيقاف مؤقت");
@@ -514,14 +584,16 @@
        فلا ينتظر المستمع السطر التالي ليتأكد أن الترجمة تُقرأ. */
     var idx = state.cues.length ? findCueIndex(state.cues, globalTime() + state.offset) : -1;
     if (idx >= 0){ state.currentCueIndex = idx; caption.textContent = state.cues[idx].text;
-                   announceCaption(state.cues[idx].text); }
+                   speakCaption(state.cues[idx].text); announceCaption(state.cues[idx].text); }
   });
   video.addEventListener("pause", function(){
+    stopCaptionSpeech();
     playBtn.textContent = "▶ تشغيل";
     playBtn.setAttribute("aria-label", "تشغيل");
     updateCaption(true);
   });
   video.addEventListener("ended", function(){
+    stopCaptionSpeech();
     if (state.seg && state.seg.current + 1 < state.seg.count){
       playSegment(state.seg.current + 1, 0, true, null);
       return;
@@ -538,12 +610,17 @@
 
   playBtn.addEventListener("click", function(){
     if (video.paused){
+      primeSpeech();
       var p = video.play();
       if (p && p.catch) p.catch(function(){ announce("تعذّر بدء التشغيل. اضغط تشغيل مرة أخرى."); });
     } else video.pause();
   });
   function seekGlobal(target){
     if (!state.ready) return;
+    stopCaptionSpeech();
+    /* النطق مرة واحدة عند اكتمال التنقل (seeked) لا مرتين */
+    state.suppressSpeak = true;
+    setTimeout(function(){ state.suppressSpeak = false; }, 600);
     var dur = totalDuration();
     target = Math.max(0, dur ? Math.min(target, Math.max(0, dur - 0.2)) : target);
     if (!state.seg){
@@ -632,6 +709,16 @@
   document.addEventListener("fullscreenchange", function(){
     if (!document.fullscreenElement && !fsPseudo) $("fs-btn").textContent = "ملء الشاشة";
   });
+  $("tts-toggle").addEventListener("change", function(){
+    speakCaptions = this.checked;
+    if (!this.checked) stopCaptionSpeech(); else primeSpeech();
+    announce(this.checked ? "ستُقرأ الترجمة بصوت الجهاز أثناء التشغيل، ويُخفَض صوت الفيديو أثناء نطق كل سطر."
+                          : "أُوقفت قراءة الترجمة بصوت الجهاز، وستبقى ظاهرة على الشاشة.");
+  });
+  $("tts-rate").addEventListener("change", function(){
+    speechRate = parseFloat(this.value) || 1;
+    announce("سرعة قراءة الترجمة " + this.options[this.selectedIndex].text + "، وتسري من السطر التالي.");
+  });
   $("announce-toggle").addEventListener("change", function(){
     announceCaptions = this.checked;
     if (!this.checked){ if (captionLiveTimer) clearTimeout(captionLiveTimer); captionLive.textContent = ""; }
@@ -699,11 +786,15 @@
         if (!(v.videoWidth > 0 && v.videoHeight > 0)) return;
         var advanced = startedAt !== null && v.currentTime > startedAt + 0.15;
         if (framed && advanced) finish(true);
-        else if (advanced && v.readyState >= 3) finish(true);
+        else if (advanced && v.readyState >= 2) finish(true);
       }
       v.muted = true; v.playsInline = true; v.preload = "auto";
       v.setAttribute("playsinline", ""); v.setAttribute("webkit-playsinline", "");
-      v.className = "sr-only"; v.setAttribute("aria-hidden", "true");
+      v.setAttribute("aria-hidden", "true");
+      /* عنصر مخفي تمامًا قد لا يرسمه سفاري أصلًا فلا يصل إطار مصوّر ويسقط
+         نسخ سليم إلى إعادة ترميز بطيئة؛ لذلك حجم صغير مرئي فعليًا بشفافية
+         شبه كاملة في زاوية الشاشة أثناء الاختبار القصير. */
+      v.style.cssText = "position:fixed;inset-inline-end:0;bottom:0;width:160px;height:90px;opacity:0.01;pointer-events:none;z-index:1";
       document.body.appendChild(v);
       v.addEventListener("loadedmetadata", function(){
         if (!(v.videoWidth > 0 && v.videoHeight > 0)){ finish(false); return; }
@@ -736,6 +827,7 @@
 
   /* ---------- ffmpeg.wasm ---------- */
   function setProgress(stage, pct){
+    state.lastProgressPct = Math.max(0, Math.min(100, Math.round(pct || 0)));
     $("progresswrap").hidden = false;
     $("progress-stage").textContent = stage;
     var p = Math.max(0, Math.min(100, Math.round(pct || 0)));
@@ -963,7 +1055,13 @@
        يُسقط أي نسخ لم يعرض صورة إلى المحاولة التالية. */
     var pix = (v && v.pixFmt) || "";
     var eightBit420 = pix === "yuv420p" || pix === "yuvj420p" || pix === "";
-    var copyVideo = !!v && eightBit420 && (v.codec === "h264" || v.codec === "hevc");
+    /* HEVC يُنسخ مع وسم hvc1 مهما كان عمق اللون: آيفونات حديثة تفكّ
+       Main10 عتاديًا، والشاشة السوداء كانت من وسم hev1. منع النسخ عن
+       HEVC عشر بت في ١٫١ أجبر إعادة ترميز جزء عشر دقائق بمحرك أحادي
+       الخيط فبدا الفيديو متوقفًا تمامًا. اختبار الإطار بعد النسخ هو
+       الحكم: إن لم تظهر صورة سقطنا لإعادة الترميز. H.264 عشر بت وحده
+       لا يعرضه سفاري فيبقى لإعادة الترميز. */
+    var copyVideo = !!v && ((v.codec === "h264" && eightBit420) || v.codec === "hevc");
     var tagArgs = (v && v.codec === "hevc") ? ["-tag:v","hvc1"] : [];
     logLine("video codec: " + (v ? v.codec + " " + pix : "?") +
             " copyVideo=" + copyVideo + (tagArgs.length ? " tag=hvc1" : ""));
@@ -989,8 +1087,8 @@
     attempts.push({
       label:"إعادة ترميز الفيديو والصوت ـ قد يستغرق وقتًا طويلًا",
       args:["-hide_banner","-y"].concat(seekArgs,["-i",inputPath],lenArgs,
-        ["-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","veryfast","-crf","23",
-         "-pix_fmt","yuv420p","-vf","scale='min(1920,iw)':-2",
+        ["-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","ultrafast","-crf","26",
+         "-pix_fmt","yuv420p","-vf","scale='min(1280,iw)':-2",
          "-c:a","aac","-b:a","160k","-ac","2","-movflags","+faststart",
          "-avoid_negative_ts","make_zero",outName])
     });
@@ -1005,22 +1103,38 @@
       var att = attempts[i];
       state.progressStage = stageLabel;
       setProgress(stageLabel, 0);
+      announce(stageLabel + ": " + att.label + ".");
+      /* مؤقّت مراقبة: إن طال التحويل أعلنّا الحالة والسبب بدل صمت يبدو
+         تعليقًا، كل خمس وأربعين ثانية مع النسبة الحالية. */
+      var startedAt = Date.now();
+      var watchdog = setInterval(function(){
+        var mins = Math.max(1, Math.round((Date.now() - startedAt) / 60000));
+        announce(stageLabel + " ما زال يعمل منذ نحو " + mins + " دقيقة، والتقدم " +
+                 (state.lastProgressPct || 0) + " بالمئة. الطريقة: " + att.label +
+                 ". التحويل على الجهاز بطيء بطبيعته، ويمكنك الإلغاء من زر إلغاء التحويل.");
+      }, 45000);
+      function stopWatchdog(){ clearInterval(watchdog); }
       logLine("attempt: " + att.label + " | " + stageLabel);
       cleanupFiles(ff, [outName]);
       return ff.exec(att.args).then(function(code){
+        stopWatchdog();
         if (state.cancelled) throw new Error("cancelled");
-        if (code !== 0){ logLine("attempt failed " + code + ": " + att.label); return attempt(i+1); }
+        if (code !== 0){ logLine("attempt failed " + code + ": " + att.label);
+          announce("لم تنجح طريقة " + att.label + "، أجرّب الطريقة التالية."); return attempt(i+1); }
         return ff.readFile(outName).then(function(data){
           var blob = new Blob([data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)],
                               {type:"video/mp4"});
           cleanupFiles(ff, [outName]);
           var url = URL.createObjectURL(blob);
           return testPlayable(url, 8000).then(function(res){
-            if (!res.ok){ URL.revokeObjectURL(url); return attempt(i+1); }
+            if (!res.ok){ URL.revokeObjectURL(url);
+              announce("ناتج " + att.label + " لا يعرض صورة في هذا المتصفح، أجرّب الطريقة التالية.");
+              return attempt(i+1); }
             return {url:url, label:att.label, duration:res.duration};
           });
         });
       }).catch(function(err){
+        stopWatchdog();
         if (state.cancelled || (err && err.message === "cancelled")) throw err;
         logLine("attempt error: " + errText(err));
         return attempt(i+1);
@@ -1179,6 +1293,16 @@
       var subMsg = applyExtracted(info.subResult);
       if (!info.subResult.found && info.subResult.bitmap)
         subMsg = " توجد ترجمة مضمّنة مصوّرة لا يمكن تحويلها إلى نص هنا، فأضف ملف SRT خارجيًا إن أردت الترجمة.";
+      /* إن كان الترميز لا يُنسخ فإعادة الترميز حتمية وبطيئة؛ أجزاء أقصر
+         (دقيقتان) حتى يبدأ التشغيل سريعًا بدل انتظار عشر دقائق تُرمَّز. */
+      var vv = info.streams.filter(function(x){ return x.type === "Video"; })[0];
+      var pix2 = (vv && vv.pixFmt) || "";
+      var copyable = !!vv && (vv.codec === "hevc" ||
+        (vv.codec === "h264" && (pix2 === "yuv420p" || pix2 === "yuvj420p" || pix2 === "")));
+      state.segLen = copyable ? 600 : 120;
+      if (!copyable && info.duration > 120)
+        announce("ترميز هذا الفيديو (" + (vv ? vv.codec : "?") + ") لا يعرضه المتصفح مباشرة، " +
+                 "فيحتاج إعادة ترميز على الجهاز وهي بطيئة؛ قسّمته أجزاء قصيرة من دقيقتين حتى يبدأ التشغيل أسرع.");
       var count = info.duration > 0 ? Math.ceil(info.duration / state.segLen) : 1;
       if (count > 1){
         state.seg = {
