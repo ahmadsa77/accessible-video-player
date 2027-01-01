@@ -37,9 +37,18 @@
      الشاشة بطبقة ثابتة بأعلى z-index ممكن، فطبقتنا بنفس القيمة وهي
      بعده في الصفحة فتعلوه وتستقبل اللمس مباشرة، دون تغيير حجم
      المحرك أو نقل عناصره أو لمس صوته. */
-  body.fs-pseudo #fs-layer{position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(5,8,15,.88);color:#fff;padding:8px 12px calc(10px + env(safe-area-inset-bottom));max-height:60dvh;overflow:auto}
-  body.fs-pseudo #fs-layer #caption{margin-top:0}
+  /* الطبقة مرفوعة فوق شريط سفاري السفلي داخل المنطقة المرئية:
+     bottom:0 كانت تقصّها خلف الشريط فلا يظهر إلا طرفها. الهامش
+     الإضافي ٩٦ بكسل طوليًا و٦٤ عرضيًا فوق المنطقة الآمنة، وحدّ
+     الارتفاع بوحدات dvh مع تمرير داخلي حتى لا تخرج عن الشاشة. */
+  body.fs-pseudo #fs-layer{position:fixed;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 96px);z-index:2147483647;background:rgba(5,8,15,.92);color:#fff;padding:10px 12px;border-radius:14px;max-height:calc(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 120px);max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 120px);overflow:auto;overscroll-behavior:contain}
+  @media (orientation:landscape){
+    body.fs-pseudo #fs-layer{bottom:calc(env(safe-area-inset-bottom,0px) + 64px);max-height:calc(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 88px);max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 88px)}
+  }
+  body.fs-pseudo #fs-layer #caption{margin-top:0;min-height:0;padding:8px 12px}
   body.fs-pseudo #fs-layer button.secondary{background:transparent;color:#fff;border-color:#8fa6c4}
+  /* زر الخروج أول عنصر في أعلى الطبقة، بعرضها كاملًا وواضحًا */
+  body.fs-pseudo #fs-layer #fs-btn{display:block;width:100%;margin:0 0 8px;font-weight:700;background:#ffe9a8;color:#13233c;border-color:#ffe9a8}
 </style>
 </head>
 <body>
@@ -119,7 +128,7 @@
 </section>
 
 <footer>
-  <p>تطوير أحمد سهلي ـ نموذج تجريبي ٠٫٧</p>
+  <p>تطوير أحمد سهلي ـ نموذج تجريبي ٠٫٨</p>
   <p>محرك التشغيل: <a href="https://github.com/mrujjwalg/movi-player" target="_blank" rel="noopener">MoviPlayer</a> مفتوح المصدر برخصة Apache License 2.0، ونص الرخصة في <a href="LICENSE-movi-player.txt">ملف الرخصة</a>.</p>
 </footer>
 </div>
@@ -432,19 +441,38 @@ function fsPseudo(){
   return fsActive() && !document.fullscreenElement;
 }
 let fsWasActive = false;
+/* في الوضع البديل يُنقل زر الخروج لأعلى طبقة الأزرار حتى يكون أول
+   ما يظهر ويُضغط، ويعود لمكانه بين الأزرار عند الخروج. نقل عنصرنا
+   نحن فقط، لا عناصر المحرك ولا حجمه. وبقاؤه خارج حاوية التحكم في
+   هذا الوضع يعني أن الخروج متاح حتى والأزرار مخفية. */
+const fsBtn = $("fs-btn"), fsLayer = $("fs-layer");
+const fsBtnHome = document.createComment("fs-btn-home");
+fsBtn.parentNode.insertBefore(fsBtnHome, fsBtn);
+function placeFsBtn(pseudo){
+  if (pseudo){
+    if (fsBtn.parentNode !== fsLayer)
+      fsLayer.insertBefore(fsBtn, fsLayer.firstChild);
+  } else if (fsBtnHome.parentNode && fsBtn.parentNode !== fsBtnHome.parentNode){
+    fsBtnHome.parentNode.insertBefore(fsBtn, fsBtnHome.nextSibling);
+  }
+}
 function syncFsUi(focus){
   const active = fsActive();
-  document.body.classList.toggle("fs-pseudo", fsPseudo());
+  const pseudo = fsPseudo();
+  document.body.classList.toggle("fs-pseudo", pseudo);
+  placeFsBtn(pseudo);
   $("fs-btn").textContent = active ? "الخروج من ملء الشاشة" : "ملء الشاشة";
   if (active !== fsWasActive){
     fsWasActive = active;
     announce(active ? "ملء الشاشة يعمل. أزرار التحكم ظاهرة فوق العرض."
                     : "خرجت من ملء الشاشة.");
     if (focus){
-      /* عند الدخول والأزرار مخفية ينتقل التركيز لزر الإظهار حتى لا يُحبس */
-      const target = (active && $("controls").hidden)
+      /* والأزرار مخفية ينتقل التركيز لزر الإظهار حتى لا يُحبس،
+         إلا داخل الوضع البديل فزر الخروج ظاهر في أعلى الطبقة */
+      const target = ($("controls").hidden && !pseudo)
         ? $("controls-toggle") : $("fs-btn");
-      target.focus();
+      /* بعد نقل زر الخروج يستقر موضعه ثم ينتقل التركيز إليه */
+      setTimeout(() => target.focus(), 0);
     }
   }
 }
