@@ -23,8 +23,27 @@
   button:focus-visible,select:focus-visible,input:focus-visible,#stage:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
   select{padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);min-height:48px}
   label{font-weight:600}
-  #stage{background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center}
+  #player-wrap{position:relative}
+  #stage{position:relative;z-index:0;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center}
   #stage movi-player{width:100%;height:100%;display:block}
+  /* الأزرار فوق طبقة العرض دائمًا وتستقبل اللمس مباشرة،
+     حتى تُفعَّل بضغطة قارئ الشاشة المزدوجة داخل ملء الشاشة */
+  #controls{position:relative;z-index:30;pointer-events:auto}
+  #controls button,#controls-toggle{touch-action:manipulation}
+  #controls-toggle{position:relative;z-index:40;pointer-events:auto}
+  #caption{position:relative;z-index:20;pointer-events:none}
+  /* ملء الشاشة: الحاوية كلها (العرض والترجمة والأزرار) معًا،
+     مرتبة عموديًا فلا تغطي طبقة العرض الأزرار أبدًا */
+  #player-wrap:fullscreen,#player-wrap.fs-pseudo{background:#000;width:100%;height:100%;display:flex;flex-direction:column}
+  #player-wrap.fs-pseudo{position:fixed;inset:0;z-index:9999}
+  #player-wrap:fullscreen #stage,#player-wrap.fs-pseudo #stage{flex:1 1 auto;min-height:0;aspect-ratio:auto;border-radius:0}
+  #player-wrap:fullscreen #caption,#player-wrap.fs-pseudo #caption{flex:0 0 auto;margin:0;border-radius:0;background:rgba(0,0,0,.85)}
+  #player-wrap:fullscreen #controls,#player-wrap.fs-pseudo #controls{flex:0 0 auto;padding:4px 12px calc(4px + env(safe-area-inset-bottom));background:rgba(5,10,20,.92);color:#fff}
+  #player-wrap:fullscreen #controls .row,#player-wrap.fs-pseudo #controls .row{margin:4px 0}
+  #player-wrap:fullscreen #controls label,#player-wrap.fs-pseudo #controls label{color:#fff}
+  #player-wrap:fullscreen #controls-toggle,#player-wrap.fs-pseudo #controls-toggle{position:absolute;top:calc(10px + env(safe-area-inset-top));inset-inline-start:12px;background:rgba(5,10,20,.85);color:#fff;border-color:#fff}
+  #player-wrap:fullscreen #toggle-row,#player-wrap.fs-pseudo #toggle-row{position:absolute;inset:0;margin:0;pointer-events:none;z-index:40}
+  body.fs-pseudo-open{overflow:hidden}
   #caption{background:var(--cap-bg);color:var(--cap-ink);border-radius:10px;padding:12px 16px;min-height:3.4em;font-size:1.15rem;text-align:center;margin-top:10px;white-space:pre-line}
   #status{border-radius:10px;padding:12px 16px;margin:0 0 16px;background:var(--ok-bg);color:var(--ok);border:1px solid var(--line)}
   #status.error{background:var(--danger-bg);color:var(--danger)}
@@ -43,8 +62,6 @@
 </header>
 
 <p id="status" role="status" aria-live="polite">جارٍ تحميل محرك التشغيل، انتظر قليلًا…</p>
-<p class="visually-hidden" id="live" aria-live="polite"></p>
-<p class="visually-hidden" id="caption-live" aria-live="assertive" aria-atomic="true"></p>
 
 <section class="card" aria-labelledby="open-h">
   <h2 id="open-h">فتح ملف</h2>
@@ -61,10 +78,17 @@
 
 <section class="card" aria-labelledby="player-h">
   <h2 id="player-h">المشغّل</h2>
+  <div id="player-wrap">
+  <p class="visually-hidden" id="live" aria-live="polite"></p>
+  <p class="visually-hidden" id="caption-live" aria-live="assertive" aria-atomic="true"></p>
   <div id="stage" tabindex="-1" aria-label="منطقة عرض الفيديو">
     <movi-player id="player" nohotkeys aria-hidden="true"></movi-player>
   </div>
   <p id="caption" aria-hidden="true"></p>
+  <div class="row" id="toggle-row">
+    <button type="button" id="controls-toggle" class="secondary" aria-expanded="true" aria-controls="controls">إخفاء أزرار التحكم</button>
+  </div>
+  <div id="controls">
   <div class="row" role="group" aria-label="أدوات التحكم في التشغيل">
     <button type="button" id="play-btn" disabled>تشغيل</button>
     <button type="button" id="back30" class="secondary" disabled>تأخير ٣٠ ثانية</button>
@@ -87,6 +111,8 @@
       <option value="1.5">١٫٥</option><option value="2">٢</option>
     </select>
   </div>
+  </div>
+  </div>
 </section>
 
 <section class="card" aria-labelledby="subs-h">
@@ -104,7 +130,7 @@
 </section>
 
 <footer>
-  <p>تطوير أحمد سهلي ـ نموذج تجريبي ٠٫٢</p>
+  <p>تطوير أحمد سهلي ـ نموذج تجريبي ٠٫٣</p>
   <p>محرك التشغيل: <a href="https://github.com/mrujjwalg/movi-player" target="_blank" rel="noopener">MoviPlayer</a> مفتوح المصدر برخصة Apache License 2.0، ونص الرخصة في <a href="LICENSE-movi-player.txt">ملف الرخصة</a>.</p>
 </footer>
 </div>
@@ -380,35 +406,110 @@ $("speed").addEventListener("change", e => {
   player.playbackRate = +e.target.value;
   announce("سرعة التشغيل " + e.target.selectedOptions[0].textContent + ".");
 });
+/* ---------- ملء الشاشة على حاويتنا ----------
+   المحرك وحده كان يملأ الشاشة بعنصر العرض فقط فتبقى أزرارنا خارجها
+   أو تحت طبقة العرض: يقراها قارئ الشاشة ولا تُفعَّل بالضغط.
+   نتولى ملء الشاشة بأنفسنا على حاوية فيها العرض والترجمة والأزرار،
+   ونمنع المحرك من تولّيه وحده بإلغاء حدث طلبه. */
+const wrap = $("player-wrap");
+let pseudoFs = false;
 function fsActive(){
-  try { return !!(document.fullscreenElement ||
-    (player.isFullscreenActive && player.isFullscreenActive())); }
-  catch(e){ return !!document.fullscreenElement; }
+  return document.fullscreenElement === wrap || pseudoFs;
 }
 function syncFsLabel(){
   $("fs-btn").textContent = fsActive() ? "الخروج من ملء الشاشة" : "ملء الشاشة";
 }
-document.addEventListener("fullscreenchange", syncFsLabel);
+function nudgeEngineResize(){
+  requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+}
+let inerted = [];
+function setOutsideInert(on){
+  if (on){
+    inerted = [];
+    document.querySelectorAll(".wrap > *:not(section[aria-labelledby='player-h']), section[aria-labelledby='player-h'] > h2")
+      .forEach(el => { if (!el.contains(wrap) || el.tagName === "H2"){ el.inert = true; inerted.push(el); } });
+  } else {
+    inerted.forEach(el => { el.inert = false; });
+    inerted = [];
+  }
+}
+function onFsEntered(){
+  syncFsLabel(); nudgeEngineResize();
+  announce("ملء الشاشة يعمل. أزرار التحكم فوق الفيديو، وزر الخروج من ملء الشاشة بينها.");
+  /* التركيز لزر الخروج حتى يجده قارئ الشاشة فورًا،
+     إلا إن كانت الأزرار مخفية فالتركيز لزر الإظهار الدائم */
+  const target = $("controls").hidden ? $("controls-toggle") : $("fs-btn");
+  setTimeout(() => target.focus(), 60);
+}
+function onFsExited(){
+  syncFsLabel(); nudgeEngineResize();
+  announce("خرجت من ملء الشاشة.");
+  setTimeout(() => $("fs-btn").focus(), 60);
+}
+async function enterFs(){
+  const req = wrap.requestFullscreen || wrap.webkitRequestFullscreen;
+  if (req){
+    try { await req.call(wrap); return; } catch(e){ /* نكمل للوضع البديل */ }
+  }
+  /* سفاري آيفون لا يدعم ملء شاشة عنصر عادي: وضع بديل يملأ نافذة
+     الصفحة مع الأزرار ظاهرة فوق العرض وقابلة للتفعيل */
+  pseudoFs = true;
+  wrap.classList.add("fs-pseudo");
+  document.body.classList.add("fs-pseudo-open");
+  setOutsideInert(true);
+  onFsEntered();
+}
+async function exitFs(){
+  if (document.fullscreenElement === wrap){
+    try { await document.exitFullscreen(); } catch(e){}
+    return; /* حدث fullscreenchange يتولى الإعلان والتركيز */
+  }
+  if (pseudoFs){
+    pseudoFs = false;
+    wrap.classList.remove("fs-pseudo");
+    document.body.classList.remove("fs-pseudo-open");
+    setOutsideInert(false);
+    onFsExited();
+  }
+}
+document.addEventListener("fullscreenchange", () => {
+  if (document.fullscreenElement === wrap) onFsEntered();
+  else if (!pseudoFs) onFsExited();
+});
+/* منع المحرك من ملء الشاشة بعنصر العرض وحده */
+player.addEventListener("movi-fullscreen-request", e => e.preventDefault());
 $("fs-btn").addEventListener("click", async () => {
   try {
-    /* دالة المحرك نفسها: ملء شاشة أصلي حيث يدعمه المتصفح،
-       ووضع بديل بملء نافذة الصفحة على آيفون حيث لا يدعمه سفاري.
-       المحرك يعرض على لوحة رسم لا عنصر فيديو، فلا webkitEnterFullscreen. */
-    if (typeof player.toggleFullscreen === "function")
-      await player.toggleFullscreen(true);
-    else if (document.fullscreenElement) await document.exitFullscreen();
-    else if ($("stage").requestFullscreen) await $("stage").requestFullscreen();
-    else throw new Error("unsupported");
-    setTimeout(syncFsLabel, 80);
-    announce(fsActive() ? "ملء الشاشة يعمل." : "خرجت من ملء الشاشة.");
+    if (fsActive()) await exitFs();
+    else await enterFs();
   } catch(err){
     setStatus("تعذّر ملء الشاشة في هذا المتصفح.", true);
   }
 });
-/* إن لم توجد أي طريقة لملء الشاشة أخفِ الزر حتى لا يبقى زر لا يعمل */
-if (typeof player.toggleFullscreen !== "function" &&
-    !$("stage").requestFullscreen && !document.fullscreenEnabled)
-  $("fs-btn").hidden = true;
+
+/* ---------- إخفاء وإظهار أزرار التحكم ----------
+   يدوي فقط، دون مؤقت. زر الإظهار نفسه يبقى دائمًا قابلًا للوصول
+   والتفعيل داخل ملء الشاشة وخارجه حتى لا يُحبس المستخدم. */
+const controlsBox = $("controls"), controlsToggle = $("controls-toggle");
+function applyControlsVisibility(hidden, save){
+  controlsBox.hidden = hidden;
+  controlsToggle.textContent = hidden ? "إظهار أزرار التحكم" : "إخفاء أزرار التحكم";
+  controlsToggle.setAttribute("aria-expanded", String(!hidden));
+  if (save){
+    try { localStorage.setItem("movi-trial-controls-hidden", hidden ? "1" : "0"); } catch(e){}
+  }
+}
+controlsToggle.addEventListener("click", () => {
+  const hidden = !controlsBox.hidden;
+  applyControlsVisibility(hidden, true);
+  announce(hidden ? "أُخفيت أزرار التحكم. زر إظهار أزرار التحكم باقٍ للوصول إليها."
+                  : "أُظهرت أزرار التحكم.");
+  controlsToggle.focus();
+});
+try {
+  if (localStorage.getItem("movi-trial-controls-hidden") === "1")
+    applyControlsVisibility(true, false);
+} catch(e){}
 
 /* ---------- إعدادات قراءة الترجمة والإزاحة ---------- */
 $("speech-toggle").addEventListener("click", e => {
