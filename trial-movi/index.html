@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>مشغّل الفيديو الميسّر — نموذج تجريبي بمحرك MoviPlayer</title>
+<style>
+  :root{--bg:#e9eef5;--surface:#fff;--ink:#13233c;--muted:#4d5f78;--line:#c4d2e2;--navy:#16324f;--gold:#8a6408;--focus:#b8860b;--danger:#9c1c1c;--danger-bg:#fdecec;--ok:#146c2e;--ok-bg:#e6f4ea;--cap-bg:#05080f;--cap-ink:#ffe9a8}
+  @media (prefers-color-scheme:dark){:root{--bg:#0a1120;--surface:#121e33;--ink:#e9eff8;--muted:#a9bcd4;--line:#2b3f5e;--navy:#1d4e79;--gold:#e3b341;--focus:#e3b341;--danger:#ffb4b4;--danger-bg:#3a1518;--ok:#9fe3ae;--ok-bg:#12301c;--cap-bg:#000}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;line-height:1.7;font-size:17px}
+  .wrap{max-width:980px;margin:0 auto;padding:20px 16px 32px}
+  h1{font-size:clamp(1.5rem,5vw,2.2rem);margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 16px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 16px}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+  button,select,input[type=file]{font:inherit}
+  button{background:var(--navy);color:#fff;border:2px solid var(--navy);border-radius:10px;padding:10px 16px;min-height:48px;cursor:pointer}
+  button.secondary{background:var(--surface);color:var(--ink);border-color:var(--line)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button:focus-visible,select:focus-visible,input:focus-visible,#stage:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  select{padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);min-height:48px}
+  label{font-weight:600}
+  #stage{background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center}
+  #stage movi-player{width:100%;height:100%;display:block}
+  #caption{background:var(--cap-bg);color:var(--cap-ink);border-radius:10px;padding:12px 16px;min-height:3.4em;font-size:1.15rem;text-align:center;margin-top:10px;white-space:pre-line}
+  #status{border-radius:10px;padding:12px 16px;margin:0 0 16px;background:var(--ok-bg);color:var(--ok);border:1px solid var(--line)}
+  #status.error{background:var(--danger-bg);color:var(--danger)}
+  #seek{flex:1 1 220px;min-height:48px}
+  .time{font-variant-numeric:tabular-nums;font-weight:600}
+  .visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  footer{color:var(--muted);font-size:.92rem}
+  a{color:var(--gold)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>مشغّل الفيديو الميسّر <span aria-hidden="true">—</span> نموذج تجريبي</h1>
+  <p class="sub">تجربة محرك MoviPlayer لتشغيل MKV مباشرة دون تحويل ودون رفع الملف؛ المعالجة كلها على جهازك. هذه صفحة تجريبية منفصلة، والمشغّل الأصلي كما هو دون تغيير.</p>
+</header>
+
+<p id="status" role="status" aria-live="polite">جارٍ تحميل محرك التشغيل، انتظر قليلًا…</p>
+<p class="visually-hidden" id="live" aria-live="polite"></p>
+
+<section class="card" aria-labelledby="open-h">
+  <h2 id="open-h">فتح ملف</h2>
+  <div class="row">
+    <label for="video-file">ملف الفيديو من جهازك</label>
+    <input type="file" id="video-file" accept="video/*,.mkv,.avi,.mov,.ts,.m2ts,.webm,.mp4,.m4v,.flv,.wmv">
+  </div>
+  <div class="row">
+    <label for="sub-file">ملف ترجمة SRT أو VTT (اختياري)</label>
+    <input type="file" id="sub-file" accept=".srt,.vtt,text/plain">
+  </div>
+  <p id="file-info"></p>
+</section>
+
+<section class="card" aria-labelledby="player-h">
+  <h2 id="player-h">المشغّل</h2>
+  <div id="stage" tabindex="-1" aria-label="منطقة عرض الفيديو">
+    <movi-player id="player" nohotkeys aria-hidden="true"></movi-player>
+  </div>
+  <p id="caption" aria-hidden="true"></p>
+  <div class="row" role="group" aria-label="أدوات التحكم في التشغيل">
+    <button type="button" id="play-btn" disabled>تشغيل</button>
+    <button type="button" id="back30" class="secondary" disabled>تأخير ٣٠ ثانية</button>
+    <button type="button" id="back10" class="secondary" disabled>تأخير ١٠ ثوانٍ</button>
+    <button type="button" id="fwd10" class="secondary" disabled>تقديم ١٠ ثوانٍ</button>
+    <button type="button" id="fwd30" class="secondary" disabled>تقديم ٣٠ ثانية</button>
+    <button type="button" id="fs-btn" class="secondary" disabled>ملء الشاشة</button>
+  </div>
+  <div class="row">
+    <label for="seek">موضع التشغيل</label>
+    <input type="range" id="seek" min="0" max="0" step="1" value="0" disabled aria-valuetext="لا فيديو مفتوح">
+    <span class="time" id="time-label">٠:٠٠ من ٠:٠٠</span>
+    <button type="button" id="announce-btn" class="secondary" disabled>إعلان الموضع الحالي</button>
+  </div>
+  <div class="row">
+    <label for="speed">سرعة التشغيل</label>
+    <select id="speed">
+      <option value="0.5">٠٫٥</option><option value="0.75">٠٫٧٥</option>
+      <option value="1" selected>١ عادية</option><option value="1.25">١٫٢٥</option>
+      <option value="1.5">١٫٥</option><option value="2">٢</option>
+    </select>
+  </div>
+</section>
+
+<section class="card" aria-labelledby="subs-h">
+  <h2 id="subs-h">الترجمة المنطوقة</h2>
+  <div class="row">
+    <button type="button" id="speech-toggle" aria-pressed="true">نطق الترجمة بصوت الجهاز: يعمل</button>
+    <label for="speech-rate">سرعة النطق</label>
+    <select id="speech-rate">
+      <option value="0.75">٠٫٧٥</option><option value="1">١</option>
+      <option value="1.25" selected>١٫٢٥</option><option value="1.5">١٫٥</option><option value="2">٢</option>
+    </select>
+  </div>
+  <div class="row" role="group" aria-label="إزاحة تزامن الترجمة">
+    <span>إزاحة التزامن: <strong id="offset-label">٠٫٠ ثانية</strong></span>
+    <button type="button" id="offset-minus" class="secondary">تقديم الترجمة نصف ثانية</button>
+    <button type="button" id="offset-plus" class="secondary">تأخير الترجمة نصف ثانية</button>
+    <button type="button" id="offset-reset" class="secondary">تصفير الإزاحة</button>
+  </div>
+  <p id="sub-info">لا ترجمة محمّلة بعد. اختر ملف SRT أو VTT، أو افتح فيديو فيه ترجمة مدمجة.</p>
+</section>
+
+<footer>
+  <p>تطوير أحمد سهلي ـ نموذج تجريبي ٠٫١</p>
+  <p>محرك التشغيل: <a href="https://github.com/mrujjwalg/movi-player" target="_blank" rel="noopener">MoviPlayer</a> مفتوح المصدر برخصة Apache License 2.0، ونص الرخصة في <a href="LICENSE-movi-player.txt">ملف الرخصة</a>.</p>
+</footer>
+</div>
+
+<script type="module">
+/* محرك MoviPlayer مستضاف عندنا: النسخة النحيفة + ملف WASM مقسّمًا
+   نصيًا حتى يُرفع إلى GitHub، يُجمّع هنا ويُمرَّر للمحرك كرابط محلي. */
+try {
+  const parts = ["movi-wasm-part-00.txt","movi-wasm-part-01.txt","movi-wasm-part-02.txt","movi-wasm-part-03.txt"];
+  let b64 = "";
+  for (const p of parts){
+    const r = await fetch(p);
+    if (!r.ok) throw new Error("تعذّر تحميل جزء المحرك " + p);
+    b64 += await r.text();
+  }
+  const bin = atob(b64.trim());
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const wasmUrl = URL.createObjectURL(new Blob([bytes], {type: "application/wasm"}));
+  document.getElementById("player").setAttribute("wasmurl", wasmUrl);
+  await import("./movi-element.js");
+} catch (err) {
+  const s = document.getElementById("status");
+  s.textContent = "تعذّر تحميل محرك التجربة: " + (err && err.message ? err.message : err) + ". أعد تحميل الصفحة.";
+  s.classList.add("error");
+  throw err;
+}
+
+const $ = id => document.getElementById(id);
+const player = $("player"), statusEl = $("status"), live = $("live");
+const captionEl = $("caption"), seek = $("seek"), timeLabel = $("time-label");
+let ready = false, cues = [], cueIdx = -2, offset = 0;
+let speakCaptions = true, speechRate = 1.25, speechToken = 0, speechPrimed = false;
+let duckedVolume = null, embeddedTimer = null, seeking = false;
+
+const arNum = n => String(n).replace(/\d/g, d => "٠١٢٣٤٥٦٧٨٩"[d]).replace(".", "٫");
+function fmt(t){
+  if (!isFinite(t) || t < 0) t = 0;
+  t = Math.floor(t);
+  const h = Math.floor(t/3600), m = Math.floor(t%3600/60), s = t%60;
+  const mm = h ? String(m).padStart(2,"0") : String(m), ss = String(s).padStart(2,"0");
+  return arNum(h ? h+":"+mm+":"+ss : mm+":"+ss);
+}
+function setStatus(msg, isError){
+  statusEl.textContent = msg;
+  statusEl.classList.toggle("error", !!isError);
+}
+function announce(msg){
+  live.textContent = "";
+  setTimeout(() => { live.textContent = msg; }, 40);
+}
+function positionText(){
+  return "الموضع " + fmt(player.currentTime || 0) + " من " + fmt(player.duration || 0);
+}
+function setReady(v){
+  ready = v;
+  ["play-btn","back30","back10","fwd10","fwd30","fs-btn","seek","announce-btn"]
+    .forEach(id => { $(id).disabled = !v; });
+}
+function updateTimeUI(){
+  const cur = player.currentTime || 0, dur = player.duration || 0;
+  timeLabel.textContent = fmt(cur) + " من " + fmt(dur);
+  if (!seeking && isFinite(dur) && dur > 0){
+    seek.max = Math.floor(dur);
+    seek.value = Math.floor(cur);
+  }
+  seek.setAttribute("aria-valuetext", positionText());
+}
+
+/* ---------- الترجمة: تحليل SRT/VTT ---------- */
+const entityBox = document.createElement("textarea");
+function cleanCueText(text){
+  entityBox.innerHTML = text.replace(/<[^>]+>/g,"").replace(/\{\\[^}]*\}/g,"");
+  return entityBox.value.replace(/[ \t]+/g," ").trim();
+}
+function parseTimestamp(s){
+  const m = String(s).trim().match(/(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})/);
+  if (!m) return null;
+  return (+(m[1]||0))*3600 + (+m[2])*60 + (+m[3]) + (+m[4].padEnd(3,"0"))/1000;
+}
+function parseSubtitles(raw){
+  const text = raw.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n");
+  const out = [];
+  for (const block of text.split(/\n\s*\n/)){
+    let lines = block.split("\n").filter(l => l.trim() !== "");
+    if (!lines.length) continue;
+    if (/^WEBVTT/i.test(lines[0])) lines.shift();
+    if (!lines.length || /^(NOTE|STYLE|REGION)\b/i.test(lines[0])) continue;
+    const ti = lines.findIndex(l => l.includes("-->"));
+    if (ti === -1) continue;
+    const parts = lines[ti].split("-->");
+    const start = parseTimestamp(parts[0]);
+    const end = parseTimestamp((parts[1]||"").trim().split(/\s+/)[0]);
+    if (start === null || end === null) continue;
+    const body = cleanCueText(lines.slice(ti+1).join("\n"));
+    if (!body) continue;
+    out.push({start, end: end > start ? end : start + 2, text: body});
+  }
+  out.sort((a,b) => a.start - b.start);
+  return out;
+}
+function setCues(list, label){
+  cues = list; cueIdx = -2;
+  $("sub-info").textContent = list.length
+    ? "الترجمة جاهزة: " + arNum(list.length) + " سطرًا (" + label + ")."
+    : "لم أجد أسطر ترجمة صالحة في الملف.";
+  updateCaption(true);
+}
+function findCue(t){
+  let lo = 0, hi = cues.length - 1, ans = -1;
+  while (lo <= hi){
+    const mid = (lo + hi) >> 1;
+    if (cues[mid].start <= t){ ans = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return (ans >= 0 && t < cues[ans].end) ? ans : -1;
+}
+
+/* ---------- نطق الترجمة بصوت الجهاز ---------- */
+function arabicVoice(){
+  if (!("speechSynthesis" in window)) return null;
+  return (speechSynthesis.getVoices() || []).find(v => /^ar([-_]|$)/i.test(v.lang || "")) || null;
+}
+if ("speechSynthesis" in window && speechSynthesis.addEventListener)
+  speechSynthesis.addEventListener("voiceschanged", arabicVoice);
+function restoreVolume(){
+  if (duckedVolume !== null){ try { player.volume = duckedVolume; } catch(e){} duckedVolume = null; }
+}
+function stopSpeech(){
+  speechToken++;
+  if ("speechSynthesis" in window){ try { speechSynthesis.cancel(); } catch(e){} }
+  restoreVolume();
+}
+function primeSpeech(){
+  if (speechPrimed || !speakCaptions || !("speechSynthesis" in window)) return;
+  speechPrimed = true;
+  try {
+    const u = new SpeechSynthesisUtterance(" ");
+    u.volume = 0; u.lang = "ar-SA";
+    speechSynthesis.speak(u);
+  } catch(e){}
+}
+function speakCaption(text){
+  if (!speakCaptions || player.paused || player.ended) return;
+  if (!("speechSynthesis" in window)) return;
+  const clean = String(text || "").replace(/\s+/g," ").trim();
+  if (!clean) return;
+  const token = ++speechToken;
+  try { speechSynthesis.cancel(); } catch(e){}
+  if (duckedVolume === null) duckedVolume = player.volume;
+  try { player.volume = Math.min(duckedVolume, duckedVolume * 0.2); } catch(e){}
+  const u = new SpeechSynthesisUtterance(clean);
+  u.lang = "ar-SA";
+  const v = arabicVoice(); if (v) u.voice = v;
+  u.rate = speechRate;
+  u.onend = u.onerror = () => { if (token === speechToken) restoreVolume(); };
+  try { speechSynthesis.speak(u); } catch(e){ if (token === speechToken) restoreVolume(); }
+}
+function updateCaption(force){
+  if (!cues.length){
+    if (cueIdx !== -1 || force){ captionEl.textContent = ""; cueIdx = -1; }
+    return;
+  }
+  const idx = findCue((player.currentTime || 0) + offset);
+  if (idx === cueIdx && !force) return;
+  const prev = cueIdx;
+  cueIdx = idx;
+  captionEl.textContent = idx >= 0 ? cues[idx].text : "";
+  if (idx >= 0 && idx !== prev) speakCaption(cues[idx].text);
+}
+setInterval(() => {
+  if (ready && !player.paused && !player.ended){ updateCaption(false); updateTimeUI(); }
+}, 250);
+
+/* ---------- ترجمة مدمجة في الملف إن وفّرها المحرك ---------- */
+function pollEmbeddedSubs(tries){
+  if (cues.length || tries <= 0) return;
+  try {
+    const tracks = player.textTracks;
+    if (tracks && tracks.length){
+      for (let i = 0; i < tracks.length; i++){
+        const tr = tracks[i];
+        if (tr.cues && tr.cues.length){
+          const list = [];
+          for (let j = 0; j < tr.cues.length; j++){
+            const c = tr.cues[j];
+            const body = cleanCueText(c.text || "");
+            if (body) list.push({start: c.startTime, end: c.endTime, text: body});
+          }
+          if (list.length){ setCues(list, "مدمجة في ملف الفيديو"); return; }
+        }
+      }
+    }
+  } catch(e){}
+  embeddedTimer = setTimeout(() => pollEmbeddedSubs(tries - 1), 1000);
+}
+
+/* ---------- أحداث المحرك ---------- */
+player.addEventListener("loadedmetadata", () => {
+  setReady(true); updateTimeUI();
+  setStatus("فُتح الفيديو بنجاح. المدة " + fmt(player.duration || 0) + ". اضغط تشغيل.");
+  announce("فُتح الفيديو، المدة " + fmt(player.duration || 0));
+  pollEmbeddedSubs(10);
+});
+player.addEventListener("canplay", () => { if (ready) updateTimeUI(); });
+player.addEventListener("playing", () => {
+  $("play-btn").textContent = "إيقاف مؤقت";
+  setStatus("يُشغَّل الآن. " + positionText() + ".");
+});
+player.addEventListener("pause", () => {
+  $("play-btn").textContent = "تشغيل";
+  stopSpeech(); updateTimeUI();
+  if (ready) announce("أُوقف مؤقتًا. " + positionText() + ".");
+});
+player.addEventListener("ended", () => {
+  $("play-btn").textContent = "تشغيل";
+  stopSpeech();
+  setStatus("انتهى الفيديو.");
+  announce("انتهى الفيديو.");
+});
+player.addEventListener("waiting", () => setStatus("جارٍ تجهيز التشغيل، انتظر قليلًا…"));
+player.addEventListener("seeked", () => { updateTimeUI(); updateCaption(true); });
+player.addEventListener("error", () => {
+  const err = player.error;
+  const detail = err && err.message ? " التفاصيل: " + err.message : "";
+  setStatus("تعذّر تشغيل هذا الملف بمحرك التجربة." + detail + " جرّب ملفًا آخر، أو المشغّل الأصلي.", true);
+  announce("تعذّر تشغيل الملف.");
+});
+
+/* ---------- فتح الملفات ---------- */
+$("video-file").addEventListener("change", e => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  stopSpeech();
+  setReady(false);
+  captionEl.textContent = ""; cueIdx = -2;
+  const mb = (file.size / 1048576).toFixed(1);
+  $("file-info").textContent = "الملف: " + file.name + "، الحجم " + arNum(mb) + " ميغابايت.";
+  setStatus("جارٍ فتح «" + file.name + "» بمحرك التجربة دون تحويل…");
+  try {
+    player.src = file;
+  } catch(err){
+    setStatus("تعذّر فتح الملف: " + (err && err.message ? err.message : err), true);
+    return;
+  }
+  $("stage").focus();
+});
+$("sub-file").addEventListener("change", async e => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  try {
+    const raw = await file.text();
+    const list = parseSubtitles(raw);
+    setCues(list, "من ملف " + file.name);
+    announce(list.length ? "حُمّلت الترجمة: " + arNum(list.length) + " سطرًا." : "لم أجد أسطر ترجمة صالحة.");
+  } catch(err){
+    setStatus("تعذّرت قراءة ملف الترجمة: " + (err && err.message ? err.message : err), true);
+  }
+});
+
+/* ---------- أدوات التحكم ---------- */
+$("play-btn").addEventListener("click", async () => {
+  primeSpeech();
+  try {
+    if (player.paused || player.ended) await player.play();
+    else player.pause();
+  } catch(err){
+    setStatus("تعذّر بدء التشغيل: " + (err && err.message ? err.message : err), true);
+  }
+});
+function skip(sec){
+  if (!ready) return;
+  stopSpeech();
+  const dur = player.duration || 0;
+  player.currentTime = Math.min(Math.max(0, (player.currentTime || 0) + sec), dur || Infinity);
+  announce(positionText() + ".");
+}
+$("back30").addEventListener("click", () => skip(-30));
+$("back10").addEventListener("click", () => skip(-10));
+$("fwd10").addEventListener("click", () => skip(10));
+$("fwd30").addEventListener("click", () => skip(30));
+seek.addEventListener("input", () => {
+  seeking = true;
+  seek.setAttribute("aria-valuetext", "الموضع " + fmt(+seek.value) + " من " + fmt(player.duration || 0));
+});
+seek.addEventListener("change", () => {
+  seeking = false;
+  if (!ready) return;
+  stopSpeech();
+  player.currentTime = +seek.value;
+  announce(positionText() + ".");
+});
+$("announce-btn").addEventListener("click", () => announce(positionText() + "."));
+$("speed").addEventListener("change", e => {
+  player.playbackRate = +e.target.value;
+  announce("سرعة التشغيل " + e.target.selectedOptions[0].textContent + ".");
+});
+$("fs-btn").addEventListener("click", async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await $("stage").requestFullscreen();
+  } catch(err){
+    setStatus("تعذّر ملء الشاشة في هذا المتصفح.", true);
+  }
+});
+
+/* ---------- إعدادات النطق والإزاحة ---------- */
+$("speech-toggle").addEventListener("click", e => {
+  speakCaptions = !speakCaptions;
+  e.currentTarget.setAttribute("aria-pressed", String(speakCaptions));
+  e.currentTarget.textContent = "نطق الترجمة بصوت الجهاز: " + (speakCaptions ? "يعمل" : "متوقف");
+  if (!speakCaptions) stopSpeech(); else primeSpeech();
+  announce("نطق الترجمة " + (speakCaptions ? "يعمل" : "متوقف") + ".");
+});
+$("speech-rate").addEventListener("change", e => { speechRate = +e.target.value; });
+function showOffset(){
+  const txt = arNum(offset.toFixed(1)) + " ثانية";
+  $("offset-label").textContent = txt;
+  announce("إزاحة التزامن " + txt + ".");
+  updateCaption(true);
+}
+$("offset-minus").addEventListener("click", () => { offset -= 0.5; showOffset(); });
+$("offset-plus").addEventListener("click", () => { offset += 0.5; showOffset(); });
+$("offset-reset").addEventListener("click", () => { offset = 0; showOffset(); });
+
+setStatus("محرك التجربة جاهز. اختر ملف فيديو من جهازك، وملف ترجمة إن أردت.");
+</script>
+</body>
+</html>
