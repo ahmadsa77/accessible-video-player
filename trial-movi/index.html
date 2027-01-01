@@ -76,6 +76,7 @@
     <button type="button" id="fwd10" class="secondary" disabled>تقديم ١٠ ثوانٍ</button>
     <button type="button" id="fwd30" class="secondary" disabled>تقديم ٣٠ ثانية</button>
     <button type="button" id="fs-btn" class="secondary" disabled>ملء الشاشة</button>
+    <button type="button" id="volume-btn" class="secondary" disabled>رفع صوت الفيديو</button>
   </div>
   <div class="row">
     <label for="seek">موضع التشغيل</label>
@@ -109,7 +110,7 @@
 </section>
 
 <footer>
-  <p>تطوير أحمد سهلي ـ نموذج تجريبي ٠٫٥</p>
+  <p>تطوير أحمد سهلي ـ نموذج تجريبي ٠٫٦</p>
   <p>محرك التشغيل: <a href="https://github.com/mrujjwalg/movi-player" target="_blank" rel="noopener">MoviPlayer</a> مفتوح المصدر برخصة Apache License 2.0، ونص الرخصة في <a href="LICENSE-movi-player.txt">ملف الرخصة</a>.</p>
 </footer>
 </div>
@@ -163,9 +164,25 @@ function announce(msg){
 function positionText(){
   return "الموضع " + fmt(player.currentTime || 0) + " من " + fmt(player.duration || 0);
 }
+/* فرض صوت كامل وإلغاء الكتم صراحة: المحرك يستعيد مستوى صوت وكتمًا
+   محفوظين من تجربة سابقة (OPFS: movi_settings.json، ومفاتيح
+   localStorage بصيغة movi:pref:)، فنتجاوزها ونصفّرها هنا، ولا
+   نخفض الصوت أبدًا أثناء قراءة الترجمة. */
+function forceFullVolume(){
+  try { localStorage.removeItem("movi:pref:volume"); } catch(e){}
+  try { localStorage.removeItem("movi:pref:muted"); } catch(e){}
+  try { player.muted = false; } catch(e){}
+  try { player.volume = 1; } catch(e){}
+  try { player.muted = false; } catch(e){}
+}
+function volumeText(){
+  const pct = Math.round((typeof player.volume === "number" ? player.volume : 1) * 100);
+  return "مستوى صوت الفيديو " + arNum(pct) + "٪" +
+    (player.muted ? "، والكتم يعمل." : "، والكتم ملغي.");
+}
 function setReady(v){
   ready = v;
-  ["play-btn","back30","back10","fwd10","fwd30","fs-btn","seek","announce-btn"]
+  ["play-btn","back30","back10","fwd10","fwd30","fs-btn","volume-btn","seek","announce-btn"]
     .forEach(id => { $(id).disabled = !v; });
 }
 function updateTimeUI(){
@@ -286,6 +303,7 @@ function pollEmbeddedSubs(tries){
 
 /* ---------- أحداث المحرك ---------- */
 player.addEventListener("loadedmetadata", () => {
+  forceFullVolume();
   setReady(true); updateTimeUI();
   setStatus("فُتح الفيديو بنجاح. المدة " + fmt(player.duration || 0) + ". اضغط تشغيل.");
   announce("فُتح الفيديو، المدة " + fmt(player.duration || 0));
@@ -293,8 +311,10 @@ player.addEventListener("loadedmetadata", () => {
 });
 player.addEventListener("canplay", () => { if (ready) updateTimeUI(); });
 player.addEventListener("playing", () => {
+  forceFullVolume();
   $("play-btn").textContent = "إيقاف مؤقت";
-  setStatus("يُشغَّل الآن. " + positionText() + ".");
+  setStatus("يُشغَّل الآن. " + positionText() + ". " + volumeText());
+  announce(volumeText());
 });
 player.addEventListener("pause", () => {
   $("play-btn").textContent = "تشغيل";
@@ -325,6 +345,7 @@ $("video-file").addEventListener("change", e => {
   const mb = (file.size / 1048576).toFixed(1);
   $("file-info").textContent = "الملف: " + file.name + "، الحجم " + arNum(mb) + " ميغابايت.";
   setStatus("جارٍ فتح «" + file.name + "» بمحرك التجربة دون تحويل…");
+  forceFullVolume();
   try {
     player.src = file;
   } catch(err){
@@ -349,7 +370,7 @@ $("sub-file").addEventListener("change", async e => {
 /* ---------- أدوات التحكم ---------- */
 $("play-btn").addEventListener("click", async () => {
   try {
-    if (player.paused || player.ended) await player.play();
+    if (player.paused || player.ended){ forceFullVolume(); await player.play(); forceFullVolume(); }
     else player.pause();
   } catch(err){
     setStatus("تعذّر بدء التشغيل: " + (err && err.message ? err.message : err), true);
@@ -381,6 +402,11 @@ seek.addEventListener("change", () => {
   if (!(readCaptions && captionAt(+seek.value))) announce(positionText() + ".");
 });
 $("announce-btn").addEventListener("click", () => announce(positionText() + "."));
+$("volume-btn").addEventListener("click", () => {
+  forceFullVolume();
+  announce(volumeText());
+  setStatus(volumeText());
+});
 $("speed").addEventListener("change", e => {
   player.playbackRate = +e.target.value;
   announce("سرعة التشغيل " + e.target.selectedOptions[0].textContent + ".");
@@ -457,6 +483,7 @@ $("offset-minus").addEventListener("click", () => { offset -= 0.5; showOffset();
 $("offset-plus").addEventListener("click", () => { offset += 0.5; showOffset(); });
 $("offset-reset").addEventListener("click", () => { offset = 0; showOffset(); });
 
+forceFullVolume();
 setStatus("محرك التجربة جاهز. اختر ملف فيديو من جهازك، وملف ترجمة إن أردت.");
 </script>
 </body>
