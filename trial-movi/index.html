@@ -4,7 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:,">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#16324f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="مشغّل الفيديو">
+<link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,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">
 <title>مشغّل الفيديو الميسّر — نموذج تجريبي بمحرك MoviPlayer</title>
 <style>
   :root{--bg:#e9eef5;--surface:#fff;--ink:#13233c;--muted:#4d5f78;--line:#c4d2e2;--navy:#16324f;--gold:#8a6408;--focus:#b8860b;--danger:#9c1c1c;--danger-bg:#fdecec;--ok:#146c2e;--ok-bg:#e6f4ea;--cap-bg:#05080f;--cap-ink:#ffe9a8}
@@ -57,6 +64,12 @@
   <h1>مشغّل الفيديو الميسّر <span aria-hidden="true">—</span> نموذج تجريبي</h1>
   <p class="sub">تجربة محرك MoviPlayer لتشغيل MKV مباشرة دون تحويل ودون رفع الملف؛ المعالجة كلها على جهازك. هذه صفحة تجريبية منفصلة، والمشغّل الأصلي كما هو دون تغيير.</p>
 </header>
+
+<section class="card" id="install-card" aria-labelledby="install-h" hidden>
+  <h2 id="install-h">التثبيت على الشاشة الرئيسية</h2>
+  <p>لفتح المشغّل دون شريطي سفاري: اضغط زر المشاركة في سفاري، ثم «إضافة إلى الشاشة الرئيسية»، ثم افتحه من الأيقونة الجديدة.</p>
+  <div class="row"><button type="button" id="install-btn" hidden>تثبيت المشغّل</button></div>
+</section>
 
 <p id="status" role="status" aria-live="polite">جارٍ تحميل محرك التشغيل، انتظر قليلًا…</p>
 <p class="visually-hidden" id="live" aria-live="polite"></p>
@@ -128,7 +141,7 @@
 </section>
 
 <footer>
-  <p>تطوير أحمد سهلي ـ نموذج تجريبي ٠٫٨</p>
+  <p>تطوير أحمد سهلي ـ نموذج تجريبي ٠٫٩</p>
   <p>محرك التشغيل: <a href="https://github.com/mrujjwalg/movi-player" target="_blank" rel="noopener">MoviPlayer</a> مفتوح المصدر برخصة Apache License 2.0، ونص الرخصة في <a href="LICENSE-movi-player.txt">ملف الرخصة</a>.</p>
 </footer>
 </div>
@@ -544,6 +557,33 @@ $("offset-reset").addEventListener("click", () => { offset = 0; showOffset(); })
 
 forceFullVolume();
 setStatus("محرك التجربة جاهز. اختر ملف فيديو من جهازك، وملف ترجمة إن أردت.");
+</script>
+<script>
+/* التثبيت على الشاشة الرئيسية: التعليمات تظهر على آيفون/آيباد
+   خارج وضع standalone فقط، وتختفي عند الفتح من الأيقونة. */
+(function(){
+  var standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  var card = document.getElementById("install-card");
+  var btn = document.getElementById("install-btn");
+  var ua = navigator.userAgent || "";
+  var isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!standalone && isIOS) card.hidden = false;
+  var deferred = null;
+  window.addEventListener("beforeinstallprompt", function(e){
+    e.preventDefault(); deferred = e;
+    if (!standalone) { card.hidden = false; btn.hidden = false; }
+  });
+  btn.addEventListener("click", function(){
+    if (!deferred) return;
+    deferred.prompt();
+    deferred.userChoice.then(function(){ deferred = null; btn.hidden = true; });
+  });
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function(){
+      navigator.serviceWorker.register("sw.js").catch(function(){});
+    });
+  }
+})();
 </script>
 </body>
 </html>
