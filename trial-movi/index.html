@@ -33,6 +33,13 @@
   .visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   footer{color:var(--muted);font-size:.92rem}
   a{color:var(--gold)}
+  /* طبقة أزرارنا فوق ملء شاشة المحرك البديل على آيفون: المحرك يغطي
+     الشاشة بطبقة ثابتة بأعلى z-index ممكن، فطبقتنا بنفس القيمة وهي
+     بعده في الصفحة فتعلوه وتستقبل اللمس مباشرة، دون تغيير حجم
+     المحرك أو نقل عناصره أو لمس صوته. */
+  body.fs-pseudo #fs-layer{position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(5,8,15,.88);color:#fff;padding:8px 12px calc(10px + env(safe-area-inset-bottom));max-height:60dvh;overflow:auto}
+  body.fs-pseudo #fs-layer #caption{margin-top:0}
+  body.fs-pseudo #fs-layer button.secondary{background:transparent;color:#fff;border-color:#8fa6c4}
 </style>
 </head>
 <body>
@@ -64,6 +71,7 @@
   <div id="stage" tabindex="-1" aria-label="منطقة عرض الفيديو">
     <movi-player id="player" nohotkeys aria-hidden="true"></movi-player>
   </div>
+  <div id="fs-layer">
   <p id="caption" aria-hidden="true"></p>
   <div class="row">
     <button type="button" id="controls-toggle" class="secondary" aria-expanded="true" aria-controls="controls">إخفاء أزرار التحكم</button>
@@ -93,6 +101,7 @@
     </select>
   </div>
   </div>
+  </div>
 </section>
 
 <section class="card" aria-labelledby="subs-h">
@@ -110,7 +119,7 @@
 </section>
 
 <footer>
-  <p>تطوير أحمد سهلي ـ نموذج تجريبي ٠٫٦</p>
+  <p>تطوير أحمد سهلي ـ نموذج تجريبي ٠٫٧</p>
   <p>محرك التشغيل: <a href="https://github.com/mrujjwalg/movi-player" target="_blank" rel="noopener">MoviPlayer</a> مفتوح المصدر برخصة Apache License 2.0، ونص الرخصة في <a href="LICENSE-movi-player.txt">ملف الرخصة</a>.</p>
 </footer>
 </div>
@@ -416,10 +425,33 @@ function fsActive(){
     (player.isFullscreenActive && player.isFullscreenActive())); }
   catch(e){ return !!document.fullscreenElement; }
 }
-function syncFsLabel(){
-  $("fs-btn").textContent = fsActive() ? "الخروج من ملء الشاشة" : "ملء الشاشة";
+/* الوضع البديل على آيفون: المحرك يغطي الشاشة بطبقته الثابتة،
+   فتعلوها طبقة أزرارنا. في ملء الشاشة الأصلي على الكمبيوتر
+   أزرارنا خارج عنصر المحرك فلا تظهر داخله، والخروج بزر الهروب. */
+function fsPseudo(){
+  return fsActive() && !document.fullscreenElement;
 }
-document.addEventListener("fullscreenchange", syncFsLabel);
+let fsWasActive = false;
+function syncFsUi(focus){
+  const active = fsActive();
+  document.body.classList.toggle("fs-pseudo", fsPseudo());
+  $("fs-btn").textContent = active ? "الخروج من ملء الشاشة" : "ملء الشاشة";
+  if (active !== fsWasActive){
+    fsWasActive = active;
+    announce(active ? "ملء الشاشة يعمل. أزرار التحكم ظاهرة فوق العرض."
+                    : "خرجت من ملء الشاشة.");
+    if (focus){
+      /* عند الدخول والأزرار مخفية ينتقل التركيز لزر الإظهار حتى لا يُحبس */
+      const target = (active && $("controls").hidden)
+        ? $("controls-toggle") : $("fs-btn");
+      target.focus();
+    }
+  }
+}
+document.addEventListener("fullscreenchange", () => syncFsUi(true));
+/* المحرك قد يدخل ملء الشاشة أو يخرج منه بإيماءة، فنراقب صنفه */
+new MutationObserver(() => syncFsUi(true))
+  .observe(player, {attributes: true, attributeFilter: ["class"]});
 $("fs-btn").addEventListener("click", async () => {
   try {
     /* دالة المحرك نفسها: ملء شاشة أصلي حيث يدعمه المتصفح،
@@ -430,8 +462,7 @@ $("fs-btn").addEventListener("click", async () => {
     else if (document.fullscreenElement) await document.exitFullscreen();
     else if ($("stage").requestFullscreen) await $("stage").requestFullscreen();
     else throw new Error("unsupported");
-    setTimeout(syncFsLabel, 80);
-    announce(fsActive() ? "ملء الشاشة يعمل." : "خرجت من ملء الشاشة.");
+    setTimeout(() => syncFsUi(true), 80);
   } catch(err){
     setStatus("تعذّر ملء الشاشة في هذا المتصفح.", true);
   }
@@ -442,7 +473,7 @@ if (typeof player.toggleFullscreen !== "function" &&
   $("fs-btn").hidden = true;
 
 /* ---------- إخفاء وإظهار أزرار التحكم ----------
-   يدوي فقط، دون مؤقت، وخارج ملء الشاشة. زر الإظهار نفسه يبقى
+   يدوي فقط، دون مؤقت، داخل ملء الشاشة وخارجه. زر الإظهار نفسه يبقى
    دائمًا قابلًا للوصول والتفعيل حتى لا يُحبس المستخدم. */
 const controlsBox = $("controls"), controlsToggle = $("controls-toggle");
 function applyControlsVisibility(hidden, save){
