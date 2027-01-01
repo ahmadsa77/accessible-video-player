@@ -23,26 +23,8 @@
   button:focus-visible,select:focus-visible,input:focus-visible,#stage:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
   select{padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);min-height:48px}
   label{font-weight:600}
-  #player-wrap{position:relative}
-  #stage{position:relative;z-index:0;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center}
+  #stage{background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center}
   #stage movi-player{width:100%;height:100%;display:block}
-  /* الأزرار فوق طبقة العرض دائمًا وتستقبل اللمس مباشرة،
-     حتى تُفعَّل بضغطة قارئ الشاشة المزدوجة داخل ملء الشاشة */
-  #controls{position:relative;z-index:30;pointer-events:auto}
-  #controls button,#controls-toggle{touch-action:manipulation}
-  #controls-toggle{position:relative;z-index:40;pointer-events:auto}
-  #caption{position:relative;z-index:20;pointer-events:none}
-  /* ملء الشاشة بطريقة المحرك نفسه كما في ٠٫٢ (سليمة صوتًا وصورة).
-     على آيفون يغطي المحرك الشاشة بطبقة ثابتة بأعلى z-index فكانت
-     أزرارنا تُقرأ ولا تُفعَّل؛ لذا في وضعه البديل تصير أزرارنا طبقة
-     ثابتة فوقه بنفس z-index وهي بعده في الصفحة فتعلوه وتستقبل اللمس،
-     دون تغيير حجم المحرك أو نقل عناصره. */
-  body.fs-overlay #controls{position:fixed;inset-inline:0;bottom:0;z-index:2147483647;background:rgba(5,10,20,.92);color:#fff;padding:6px 12px calc(6px + env(safe-area-inset-bottom));max-height:55vh;overflow:auto}
-  body.fs-overlay #controls .row{margin:4px 0}
-  body.fs-overlay #controls label{color:#fff}
-  body.fs-overlay #toggle-row{position:fixed;top:calc(10px + env(safe-area-inset-top));inset-inline-start:12px;z-index:2147483647;margin:0}
-  body.fs-overlay #controls-toggle{background:rgba(5,10,20,.85);color:#fff;border-color:#fff}
-  body.fs-overlay #caption{position:fixed;inset-inline:0;z-index:2147483647;margin:0;border-radius:0;background:rgba(0,0,0,.85)}
   #caption{background:var(--cap-bg);color:var(--cap-ink);border-radius:10px;padding:12px 16px;min-height:3.4em;font-size:1.15rem;text-align:center;margin-top:10px;white-space:pre-line}
   #status{border-radius:10px;padding:12px 16px;margin:0 0 16px;background:var(--ok-bg);color:var(--ok);border:1px solid var(--line)}
   #status.error{background:var(--danger-bg);color:var(--danger)}
@@ -61,6 +43,8 @@
 </header>
 
 <p id="status" role="status" aria-live="polite">جارٍ تحميل محرك التشغيل، انتظر قليلًا…</p>
+<p class="visually-hidden" id="live" aria-live="polite"></p>
+<p class="visually-hidden" id="caption-live" aria-live="assertive" aria-atomic="true"></p>
 
 <section class="card" aria-labelledby="open-h">
   <h2 id="open-h">فتح ملف</h2>
@@ -77,14 +61,11 @@
 
 <section class="card" aria-labelledby="player-h">
   <h2 id="player-h">المشغّل</h2>
-  <div id="player-wrap">
-  <p class="visually-hidden" id="live" aria-live="polite"></p>
-  <p class="visually-hidden" id="caption-live" aria-live="assertive" aria-atomic="true"></p>
   <div id="stage" tabindex="-1" aria-label="منطقة عرض الفيديو">
     <movi-player id="player" nohotkeys aria-hidden="true"></movi-player>
   </div>
   <p id="caption" aria-hidden="true"></p>
-  <div class="row" id="toggle-row">
+  <div class="row">
     <button type="button" id="controls-toggle" class="secondary" aria-expanded="true" aria-controls="controls">إخفاء أزرار التحكم</button>
   </div>
   <div id="controls">
@@ -111,7 +92,6 @@
     </select>
   </div>
   </div>
-  </div>
 </section>
 
 <section class="card" aria-labelledby="subs-h">
@@ -129,7 +109,7 @@
 </section>
 
 <footer>
-  <p>تطوير أحمد سهلي ـ نموذج تجريبي ٠٫٤</p>
+  <p>تطوير أحمد سهلي ـ نموذج تجريبي ٠٫٥</p>
   <p>محرك التشغيل: <a href="https://github.com/mrujjwalg/movi-player" target="_blank" rel="noopener">MoviPlayer</a> مفتوح المصدر برخصة Apache License 2.0، ونص الرخصة في <a href="LICENSE-movi-player.txt">ملف الرخصة</a>.</p>
 </footer>
 </div>
@@ -405,15 +385,6 @@ $("speed").addEventListener("change", e => {
   player.playbackRate = +e.target.value;
   announce("سرعة التشغيل " + e.target.selectedOptions[0].textContent + ".");
 });
-/* ---------- ملء الشاشة بطريقة المحرك نفسه (رجوعًا إلى ٠٫٢) ----------
-   ملء شاشة حاويتنا في ٠٫٣ غيّر حجم منطقة العرض على المحرك فاختلّت
-   الصورة وانكتم الصوت على آيفون أحمد، فأُلغي. الزر يستدعي دالة
-   المحرك كما في ٠٫٢: ملء شاشة أصلي حيث يدعمه المتصفح، ووضع بديل
-   يملأ نافذة الصفحة على آيفون. في الوضع البديل فقط تصير أزرارنا
-   طبقة ثابتة فوق طبقة المحرك (انظر CSS) حتى تُفعَّل بالضغط، دون
-   لمس حجم المحرك أو مستوى صوته. في ملء الشاشة الأصلي (كمبيوتر)
-   أزرارنا خارج عنصر المحرك فلا تظهر داخله؛ الخروج بزر الهروب أو
-   من المحرك، والأولوية لسلامة الصوت والصورة. */
 function fsActive(){
   try { return !!(document.fullscreenElement ||
     (player.isFullscreenActive && player.isFullscreenActive())); }
@@ -422,49 +393,19 @@ function fsActive(){
 function syncFsLabel(){
   $("fs-btn").textContent = fsActive() ? "الخروج من ملء الشاشة" : "ملء الشاشة";
 }
-function pseudoFsActive(){
-  return player.classList.contains("movi-pseudo-fullscreen");
-}
-function positionCaptionOverlay(){
-  if (!document.body.classList.contains("fs-overlay")){ captionEl.style.bottom = ""; return; }
-  const h = $("controls").hidden ? 0 : $("controls").offsetHeight;
-  captionEl.style.bottom = (h + 8) + "px";
-}
-let wasPseudoFs = false;
-function syncFsOverlay(){
-  syncFsLabel();
-  const pseudo = pseudoFsActive();
-  document.body.classList.toggle("fs-overlay", pseudo);
-  if (pseudo && !wasPseudoFs){
-    announce("ملء الشاشة يعمل. أزرار التحكم فوق الفيديو، وزر الخروج من ملء الشاشة بينها.");
-    const target = $("controls").hidden ? $("controls-toggle") : $("fs-btn");
-    setTimeout(() => target.focus(), 60);
-  } else if (!pseudo && wasPseudoFs){
-    announce("خرجت من ملء الشاشة.");
-    setTimeout(() => $("fs-btn").focus(), 60);
-  }
-  wasPseudoFs = pseudo;
-  positionCaptionOverlay();
-}
-new MutationObserver(syncFsOverlay)
-  .observe(player, {attributes: true, attributeFilter: ["class"]});
-document.addEventListener("fullscreenchange", () => {
-  syncFsLabel();
-  if (!document.fullscreenElement) announce("خرجت من ملء الشاشة.");
-});
-window.addEventListener("resize", positionCaptionOverlay);
+document.addEventListener("fullscreenchange", syncFsLabel);
 $("fs-btn").addEventListener("click", async () => {
   try {
-    /* دالة المحرك نفسها كما في ٠٫٢. المحرك يعرض على لوحة رسم
-       لا عنصر فيديو، فلا webkitEnterFullscreen. */
+    /* دالة المحرك نفسها: ملء شاشة أصلي حيث يدعمه المتصفح،
+       ووضع بديل بملء نافذة الصفحة على آيفون حيث لا يدعمه سفاري.
+       المحرك يعرض على لوحة رسم لا عنصر فيديو، فلا webkitEnterFullscreen. */
     if (typeof player.toggleFullscreen === "function")
       await player.toggleFullscreen(true);
     else if (document.fullscreenElement) await document.exitFullscreen();
     else if ($("stage").requestFullscreen) await $("stage").requestFullscreen();
     else throw new Error("unsupported");
-    setTimeout(syncFsOverlay, 80);
-    if (!pseudoFsActive() && document.fullscreenElement)
-      announce("ملء الشاشة يعمل.");
+    setTimeout(syncFsLabel, 80);
+    announce(fsActive() ? "ملء الشاشة يعمل." : "خرجت من ملء الشاشة.");
   } catch(err){
     setStatus("تعذّر ملء الشاشة في هذا المتصفح.", true);
   }
@@ -475,8 +416,8 @@ if (typeof player.toggleFullscreen !== "function" &&
   $("fs-btn").hidden = true;
 
 /* ---------- إخفاء وإظهار أزرار التحكم ----------
-   يدوي فقط، دون مؤقت. زر الإظهار نفسه يبقى دائمًا قابلًا للوصول
-   والتفعيل داخل ملء الشاشة وخارجه حتى لا يُحبس المستخدم. */
+   يدوي فقط، دون مؤقت، وخارج ملء الشاشة. زر الإظهار نفسه يبقى
+   دائمًا قابلًا للوصول والتفعيل حتى لا يُحبس المستخدم. */
 const controlsBox = $("controls"), controlsToggle = $("controls-toggle");
 function applyControlsVisibility(hidden, save){
   controlsBox.hidden = hidden;
@@ -492,7 +433,6 @@ controlsToggle.addEventListener("click", () => {
   announce(hidden ? "أُخفيت أزرار التحكم. زر إظهار أزرار التحكم باقٍ للوصول إليها."
                   : "أُظهرت أزرار التحكم.");
   controlsToggle.focus();
-  positionCaptionOverlay();
 });
 try {
   if (localStorage.getItem("movi-trial-controls-hidden") === "1")
